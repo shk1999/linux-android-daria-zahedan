@@ -60,7 +60,7 @@ jobs:
           git clone --depth=1 https://github.com/shk1999/adaptation-daria-zahedan.git adaptation-daria-zahedan
           git clone --depth=1 https://github.com/shk1999/libhybris.git libhybris
           git clone --depth=1 https://github.com/shk1999/ofono-binder-plugin.git ofono-binder-plugin
-          git clone --depth=1 https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git halium-build-tools
+          git clone --depth=1 -b personal/notkit/build-kleaf-modules https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git halium-build-tools
           ln -sfn "${{ github.workspace }}/ws/halium-build-tools" build-halium16/build
 
       - name: Build Halium 16 GKI 6.6 kernel, MTK modules & boot images
