@@ -11,14 +11,19 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = "/home/shayan/w/droidian-quintus"
-UNPACK_BOOTIMG = os.path.join(
-    ROOT, "build-halium16/workdir/downloads/android_system_tools_mkbootimg/unpack_bootimg.py"
+ROOT = os.environ.get("ZAHDAN_ROOT", "/home/shayan/w/droidian-quintus")
+UNPACK_BOOTIMG = os.environ.get(
+    "ZAHDAN_UNPACK_BOOTIMG",
+    os.path.join(ROOT, "build-halium16/workdir/downloads/android_system_tools_mkbootimg/unpack_bootimg.py"),
 )
-MKBOOTIMG = os.path.join(
-    ROOT, "build-halium16/workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py"
+MKBOOTIMG = os.environ.get(
+    "ZAHDAN_MKBOOTIMG",
+    os.path.join(ROOT, "build-halium16/workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py"),
 )
-AVBTOOL = os.path.join(ROOT, "build-halium16/workdir/downloads/avb/avbtool.py")
+AVBTOOL = os.environ.get(
+    "ZAHDAN_AVBTOOL",
+    os.path.join(ROOT, "build-halium16/workdir/downloads/avb/avbtool.py"),
+)
 INIT_BOOT_SIZE = str(8 * 1024 * 1024)
 
 RESIZE_FUNCTION = r'''

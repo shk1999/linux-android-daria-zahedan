@@ -32,13 +32,13 @@ KVER = os.environ.get("ZAHDAN_KVER") or next(
 OUT_DIR = os.environ.get("ZAHDAN_OUT_DIR", os.path.join(ROOT, "output-droidian"))
 RELEASE_DATE = os.environ.get("ZAHDAN_RELEASE_DATE") or datetime.date.today().strftime("%Y%m%d")
 OUT_ZIP_NAME = (
-    f"droidian-UNOFFICIAL-phosh-phone-zahedan-api36-arm64-101.{RELEASE_DATE}.zip"
+    f"droidian-UNOFFICIAL-phosh-phone-zahedan-algiz-api36-arm64-101.{RELEASE_DATE}.zip"
 )
 OUT_ZIP = os.path.join(OUT_DIR, OUT_ZIP_NAME)
 
 
 UPDATE_BINARY = r"""#!/system/bin/sh
-# Droidian Halium 16 A/B GKI v4 Sideload Installer for Daria Bond I (zahedan)
+# Droidian Halium 16 A/B GKI v4 Sideload Installer for Daria Bond I (zahedan) & Volla Phone Quintus (algiz)
 
 export PATH="/system/bin:/bin:/sbin:$PATH"
 OUTFD=/proc/self/fd/$2
@@ -62,9 +62,9 @@ abort() {
 
 show_progress 1.34 0
 ui_print " "
-ui_print "********************************************"
-ui_print " Droidian Halium 16 — Daria Bond I (zahedan)"
-ui_print "********************************************"
+ui_print "******************************************************"
+ui_print " Droidian Halium 16 — zahedan (Daria) / algiz (Volla)"
+ui_print "******************************************************"
 ui_print " "
 
 if ! grep -q ' /data ' /proc/mounts; then
@@ -268,6 +268,10 @@ def build_overlay(ov_dir: str, rootfs_img: str) -> None:
     if os.path.lexists(bt_link):
         os.unlink(bt_link)
     os.symlink("/usr/lib/adaptation-daria-zahedan/droid-get-bt-address.sh", bt_link)
+    wf_link = os.path.join(ov_dir, "usr/bin/waydroid-fullscreen")
+    if os.path.lexists(wf_link):
+        os.unlink(wf_link)
+    os.symlink("/usr/lib/adaptation-daria-zahedan/waydroid-fullscreen.sh", wf_link)
 
     # 4. Fix /usr/bin/droidian-boot-wlan.sh for simultaneous STA+AP (ap0)
     wlan_sh = os.path.join(ov_dir, "usr/bin/droidian-boot-wlan.sh")
@@ -601,62 +605,63 @@ def build_overlay(ov_dir: str, rootfs_img: str) -> None:
             if fn.endswith(".deb"):
                 shutil.copy2(os.path.join(pkgcache_src, fn), os.path.join(pkgcache_dst, fn))
 
-    # 5b. Include lightweight TCP debug shell (port 2323) for live tester diagnostics
-    dbg_dst = os.path.join(ov_dir, "usr/local/sbin/dbg-shell.py")
-    os.makedirs(os.path.dirname(dbg_dst), exist_ok=True)
-    with open(dbg_dst, "w") as f:
-        f.write(
-            '#!/usr/bin/env python3\n'
-            '"""Minimal resilient multi-threaded TCP command server for live Droidian debugging."""\n'
-            'import socket, subprocess, threading, traceback\n'
-            'HOST = "0.0.0.0"\n'
-            'PORT = 2323\n'
-            'def handle(conn):\n'
-            '    try:\n'
-            '        conn.settimeout(10)\n'
-            '        buf = b""\n'
-            '        while b"\\n__END_CMD__\\n" not in buf:\n'
-            '            d = conn.recv(65536)\n'
-            '            if not d: return\n'
-            '            buf += d\n'
-            '            if len(buf) > 1024 * 1024: break\n'
-            '        cmd = buf.split(b"\\n__END_CMD__\\n", 1)[0].decode("utf-8", "replace")\n'
-            '        p = subprocess.run(["/bin/bash", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)\n'
-            '        conn.sendall(p.stdout + f"\\n__EXIT_RC__={p.returncode}\\n".encode())\n'
-            '    except subprocess.TimeoutExpired as e:\n'
-            '        try: conn.sendall((e.stdout or b"") + b"\\n__EXIT_RC__=TIMEOUT\\n")\n'
-            '        except Exception: pass\n'
-            '    except Exception:\n'
-            '        try: conn.sendall(traceback.format_exc().encode())\n'
-            '        except Exception: pass\n'
-            '    finally:\n'
-            '        try: conn.close()\n'
-            '        except Exception: pass\n'
-            'srv = socket.socket()\n'
-            'srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n'
-            'srv.bind((HOST, PORT))\n'
-            'srv.listen(16)\n'
-            'while True:\n'
-            '    c, _ = srv.accept()\n'
-            '    threading.Thread(target=handle, args=(c,), daemon=True).start()\n'
-        )
-    os.chmod(dbg_dst, 0o755)
-    dbg_svc = os.path.join(sys_dir, "dbg-shell.service")
-    with open(dbg_svc, "w") as f:
-        f.write(
-            "[Unit]\n"
-            "Description=Live Droidian TCP debug shell\n"
-            "After=local-fs.target\n\n"
-            "[Service]\n"
-            "Type=simple\n"
-            "ExecStart=/usr/bin/python3 /usr/local/sbin/dbg-shell.py\n"
-            "Restart=always\n"
-            "RestartSec=2\n\n"
-            "[Install]\n"
-            "WantedBy=multi-user.target\n"
-        )
-    os.chmod(dbg_svc, 0o644)
-    os.symlink("../dbg-shell.service", os.path.join(wants_dir, "dbg-shell.service"))
+    # 5b. Include optional TCP debug shell (port 2323) only when ZAHDAN_DBG_SHELL=1
+    if os.environ.get("ZAHDAN_DBG_SHELL") == "1":
+        dbg_dst = os.path.join(ov_dir, "usr/local/sbin/dbg-shell.py")
+        os.makedirs(os.path.dirname(dbg_dst), exist_ok=True)
+        with open(dbg_dst, "w") as f:
+            f.write(
+                '#!/usr/bin/env python3\n'
+                '"""Minimal resilient multi-threaded TCP command server for live Droidian debugging."""\n'
+                'import socket, subprocess, threading, traceback\n'
+                'HOST = "0.0.0.0"\n'
+                'PORT = 2323\n'
+                'def handle(conn):\n'
+                '    try:\n'
+                '        conn.settimeout(10)\n'
+                '        buf = b""\n'
+                '        while b"\\n__END_CMD__\\n" not in buf:\n'
+                '            d = conn.recv(65536)\n'
+                '            if not d: return\n'
+                '            buf += d\n'
+                '            if len(buf) > 1024 * 1024: break\n'
+                '        cmd = buf.split(b"\\n__END_CMD__\\n", 1)[0].decode("utf-8", "replace")\n'
+                '        p = subprocess.run(["/bin/bash", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)\n'
+                '        conn.sendall(p.stdout + f"\\n__EXIT_RC__={p.returncode}\\n".encode())\n'
+                '    except subprocess.TimeoutExpired as e:\n'
+                '        try: conn.sendall((e.stdout or b"") + b"\\n__EXIT_RC__=TIMEOUT\\n")\n'
+                '        except Exception: pass\n'
+                '    except Exception:\n'
+                '        try: conn.sendall(traceback.format_exc().encode())\n'
+                '        except Exception: pass\n'
+                '    finally:\n'
+                '        try: conn.close()\n'
+                '        except Exception: pass\n'
+                'srv = socket.socket()\n'
+                'srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n'
+                'srv.bind((HOST, PORT))\n'
+                'srv.listen(16)\n'
+                'while True:\n'
+                '    c, _ = srv.accept()\n'
+                '    threading.Thread(target=handle, args=(c,), daemon=True).start()\n'
+            )
+        os.chmod(dbg_dst, 0o755)
+        dbg_svc = os.path.join(sys_dir, "dbg-shell.service")
+        with open(dbg_svc, "w") as f:
+            f.write(
+                "[Unit]\n"
+                "Description=Live Droidian TCP debug shell\n"
+                "After=local-fs.target\n\n"
+                "[Service]\n"
+                "Type=simple\n"
+                "ExecStart=/usr/bin/python3 /usr/local/sbin/dbg-shell.py\n"
+                "Restart=always\n"
+                "RestartSec=2\n\n"
+                "[Install]\n"
+                "WantedBy=multi-user.target\n"
+            )
+        os.chmod(dbg_svc, 0o644)
+        os.symlink("../dbg-shell.service", os.path.join(wants_dir, "dbg-shell.service"))
 
     # 6. Patch /usr/sbin/mtp-configfs for MT6877 GKI 6.6 (mode=3 peripheral + ncm.usb0 fallback)
     res_mtp = subprocess.run(
@@ -845,7 +850,10 @@ def apply_overlay_to_rootfs(ov_dir: str, rootfs_img: str) -> None:
                 cmds.append(f"symlink {rp} {os.readlink(lp)}")
             else:
                 st = os.lstat(lp)
-                mode = 0o100755 if (st.st_mode & stat.S_IXUSR) else 0o100644
+                if rel.startswith("etc/sudoers.d"):
+                    mode = 0o100440
+                else:
+                    mode = 0o100755 if (st.st_mode & stat.S_IXUSR) else 0o100644
                 cmds.append(f"rm {rp}")
                 cmds.append(f"write {lp} {rp}")
                 cmds.append(f"set_inode_field {rp} mode 0{mode:o}")
@@ -948,8 +956,8 @@ def main() -> None:
     readme_testers = os.path.join(OUT_DIR, readme_name)
     with open(readme_testers, "w") as f:
         f.write(
-            "Droidian Halium 16 (Linux 6.6.138) — Daria Bond I (zahedan)\n"
-            "=============================================================\n\n"
+            "Droidian Halium 16 (Linux 6.6.138) — Daria Bond I (zahedan) / Volla Phone Quintus (algiz)\n"
+            "==========================================================================================\n\n"
             f"Release: {RELEASE_DATE}\n"
             f"Included inside {OUT_ZIP_NAME}:\n"
             "- boot.img (Linux 6.6.138 GKI v4 kernel)\n"
@@ -957,7 +965,7 @@ def main() -> None:
             "- vendor_boot.img (volla-algiz DTB, 120Hz preferred panel module, userdata rootfs cmdline)\n"
             "- data/rootfs.img (Droidian Halium 16 arm64 rootfs w/ Android 16 libhybris, AIDL bluebinder + ofono-binder-plugin, all 447 modules, USB NCM/DHCP, and latest adaptation-daria-zahedan-configs/device-hacks)\n\n"
             "Tester Install Instructions (adb sideload):\n"
-            "1. Boot into custom/LineageOS recovery on Daria Bond I (zahedan).\n"
+            "1. Boot into custom/LineageOS recovery on Daria Bond I (zahedan) or Volla Phone Quintus (algiz).\n"
             "2. Run Factory Reset / Format Data so /data is unencrypted.\n"
             "3. Choose Apply Update -> Apply from ADB.\n"
             "4. On host PC run:\n"
