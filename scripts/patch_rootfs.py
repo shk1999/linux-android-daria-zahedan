@@ -2,11 +2,12 @@ import os
 import subprocess
 import sys
 
-ROOTFS = "/home/shayan/w/droidian-quintus/images/droidian-zahedan-halium16-rootfs.img"
-HALIUM16_ANDROID_IMG = "/home/shayan/w/droidian-quintus/images/halium16/system/var/lib/lxc/android/android-rootfs.img"
-MODULES_DIR = "/home/shayan/w/droidian-quintus/build-halium16/workdir/tmp/system/lib/modules"
-ADAPT_DIR = "/home/shayan/w/droidian-quintus/adaptation-daria-zahedan"
-TMP_DIR = "/home/shayan/w/droidian-quintus/images/patch_tmp"
+ROOT = os.environ.get("ZAHDAN_ROOT", "/home/shayan/w/droidian-quintus")
+ROOTFS = os.environ.get("ZAHDAN_BASE_ROOTFS", os.path.join(ROOT, "images/droidian-zahedan-halium16-rootfs.img"))
+HALIUM16_ANDROID_IMG = os.environ.get("ZAHDAN_HALIUM16_ANDROID_IMG", os.path.join(ROOT, "images/halium16/system/var/lib/lxc/android/android-rootfs.img"))
+MODULES_DIR = os.environ.get("ZAHDAN_MODULES_DIR", os.path.join(ROOT, "build-halium16/workdir/tmp/system/lib/modules"))
+ADAPT_DIR = os.environ.get("ZAHDAN_ADAPT_DIR", os.path.join(ROOT, "adaptation-daria-zahedan"))
+TMP_DIR = os.environ.get("ZAHDAN_PATCH_TMP", os.path.join(ROOT, "images/patch_tmp"))
 
 os.makedirs(TMP_DIR, exist_ok=True)
 

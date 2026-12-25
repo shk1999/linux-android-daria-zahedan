@@ -10,23 +10,26 @@ import sys
 import tempfile
 import zipfile
 
-ROOT = "/home/shayan/w/droidian-quintus"
-BASE_ROOTFS = os.path.join(ROOT, "images/droidian-zahedan-halium16-rootfs.img")
-OFFICIAL_ZIP = os.path.join(ROOT, "images/droidian-rootfs-api33-101.20261023.zip")
-LIBHYBRIS_TGZ = os.path.join(ROOT, "out-libhybris.tar.gz")
-AIDL_TGZ = os.path.join(ROOT, "out/aidl-halium16-arm64.tar.gz")
-ADAPT_DIR = os.path.join(ROOT, "adaptation-daria-zahedan")
-MODULES_DIR = os.path.join(ROOT, "build-halium16/workdir/tmp/system/lib/modules")
-OUT_BOOT = os.path.join(ROOT, "out/boot.img")
-OUT_INIT_BOOT = os.path.join(ROOT, "out/init_boot.img")
+ROOT = os.environ.get("ZAHDAN_ROOT", "/home/shayan/w/droidian-quintus")
+BASE_ROOTFS = os.environ.get("ZAHDAN_BASE_ROOTFS", os.path.join(ROOT, "images/droidian-zahedan-halium16-rootfs.img"))
+OFFICIAL_ZIP = os.environ.get("ZAHDAN_OFFICIAL_ZIP", os.path.join(ROOT, "images/droidian-rootfs-api33-101.20261023.zip"))
+LIBHYBRIS_TGZ = os.environ.get("ZAHDAN_LIBHYBRIS_TGZ", os.path.join(ROOT, "out-libhybris.tar.gz"))
+AIDL_TGZ = os.environ.get("ZAHDAN_AIDL_TGZ", os.path.join(ROOT, "out/aidl-halium16-arm64.tar.gz"))
+ADAPT_DIR = os.environ.get("ZAHDAN_ADAPT_DIR", os.path.join(ROOT, "adaptation-daria-zahedan"))
+MODULES_DIR = os.environ.get("ZAHDAN_MODULES_DIR", os.path.join(ROOT, "build-halium16/workdir/tmp/system/lib/modules"))
+OUT_BOOT = os.environ.get("ZAHDAN_OUT_BOOT", os.path.join(ROOT, "out/boot.img"))
+OUT_INIT_BOOT = os.environ.get("ZAHDAN_OUT_INIT_BOOT", os.path.join(ROOT, "out/init_boot.img"))
 
-MKBOOTIMG = os.path.join(ROOT, "build-halium16/workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py")
-VENDOR_RAMDISK = os.path.join(ROOT, "build-halium16/workdir/downloads/ramdisk-vendor_boot.img")
-RECOVERY_RAMDISK = os.path.join(ROOT, "build-halium16/workdir/downloads/ramdisk-recovery.img-merged-fragment")
-DTB_PATH = os.path.join(ROOT, "build-halium16/volla-algiz.dtb")
+MKBOOTIMG = os.environ.get("ZAHDAN_MKBOOTIMG", os.path.join(ROOT, "build-halium16/workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py"))
+VENDOR_RAMDISK = os.environ.get("ZAHDAN_VENDOR_RAMDISK", os.path.join(ROOT, "build-halium16/workdir/downloads/ramdisk-vendor_boot.img"))
+RECOVERY_RAMDISK = os.environ.get("ZAHDAN_RECOVERY_RAMDISK", os.path.join(ROOT, "build-halium16/workdir/downloads/ramdisk-recovery.img-merged-fragment"))
+DTB_PATH = os.environ.get("ZAHDAN_DTB_PATH", os.path.join(ROOT, "build-halium16/volla-algiz.dtb"))
 
-KVER = "6.6.138-4k-g0fc93230a1f5-dirty"
-OUT_DIR = os.path.join(ROOT, "output-droidian")
+KVER = os.environ.get("ZAHDAN_KVER") or next(
+    (d for d in sorted(os.listdir(MODULES_DIR)) if os.path.isdir(os.path.join(MODULES_DIR, d))),
+    "6.6.138-4k-g0fc93230a1f5-dirty",
+)
+OUT_DIR = os.environ.get("ZAHDAN_OUT_DIR", os.path.join(ROOT, "output-droidian"))
 RELEASE_DATE = os.environ.get("ZAHDAN_RELEASE_DATE") or datetime.date.today().strftime("%Y%m%d")
 OUT_ZIP_NAME = (
     f"droidian-UNOFFICIAL-phosh-phone-zahedan-api36-arm64-101.{RELEASE_DATE}.zip"
@@ -787,8 +790,19 @@ def build_overlay(ov_dir: str, rootfs_img: str) -> None:
     os.chmod(notify_dst, 0o755)
 
     # Normalize executables in adaptation-daria-zahedan
-    for exe in ("device-hacks", "droid-get-bt-address.sh", "zahedan-apex-setup.sh", "zahedan-backlight-guard.py", "wait-for-android-apex.sh"):
-        os.chmod(os.path.join(ov_dir, "usr/lib/adaptation-daria-zahedan", exe), 0o755)
+    for exe in (
+        "device-hacks",
+        "droid-get-bt-address.sh",
+        "zahedan-apex-setup.sh",
+        "zahedan-backlight-guard.py",
+        "wait-for-android-apex.sh",
+        "phoc-scale-persist.py",
+        "set-phoc-scale.sh",
+        "waydroid-fullscreen.sh",
+    ):
+        p_exe = os.path.join(ov_dir, "usr/lib/adaptation-daria-zahedan", exe)
+        if os.path.exists(p_exe):
+            os.chmod(p_exe, 0o755)
 
 
 def apply_overlay_to_rootfs(ov_dir: str, rootfs_img: str) -> None:

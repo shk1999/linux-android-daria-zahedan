@@ -2,10 +2,10 @@ deviceinfo_name="Volla Phone Quintus"
 deviceinfo_manufacturer="Volla"
 deviceinfo_codename="algiz"
 deviceinfo_arch="aarch64"
-deviceinfo_kernel_source="https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common.git"
+deviceinfo_kernel_source="https://github.com/shk1999/kernel-android-common.git"
 deviceinfo_kernel_source_branch="android15-6.6-halium"
 deviceinfo_kernel_extra_repos="
-kernel_device_modules-6.6=https://gitlab.com/ubports/porting/reference-device-ports/halium13/volla-phone-quintus/kernel-volla-mt6877-device-modules.git#halium-16.0
+kernel_device_modules-6.6=https://github.com/shk1999/kernel-daria-zahedan-modules.git#halium-16.0
 vendor/mediatek/kernel_modules=https://gitlab.com/ubports/porting/reference-device-ports/halium13/volla-phone-quintus/kernel-volla-mt6877-modules.git#halium-16.0
 "
 deviceinfo_kernel_defconfig="gki_defconfig kernel_device_modules-6.6/arch/arm64/configs/mgk_64_k66_defconfig kernel_device_modules-6.6/kernel/configs/mt6877_overlay.config kernel_device_modules-6.6/kernel/configs/sign.config halium.config"
