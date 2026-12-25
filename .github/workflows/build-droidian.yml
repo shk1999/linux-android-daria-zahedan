@@ -73,7 +73,7 @@ jobs:
       - name: Build adaptation-daria-zahedan deb packages
         run: |
           cd "${{ github.workspace }}/ws/adaptation-daria-zahedan"
-          dpkg-buildpackage -us -uc -aarm64 -b
+          dpkg-buildpackage -us -uc -d -aarm64 -b
           mkdir -p "${{ github.workspace }}/ws/out"
           mv -f ../adaptation-daria-zahedan*.deb "${{ github.workspace }}/ws/out/"
 
