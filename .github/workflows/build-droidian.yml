@@ -82,67 +82,93 @@ jobs:
           WS="${{ github.workspace }}/ws"
           git clone --depth=1 -b halium-16.0 https://github.com/Halium/android-headers.git "$WS/android-headers-16" || \
             git clone --depth=1 https://github.com/Halium/android-headers.git "$WS/android-headers-16"
-          docker run --rm --platform linux/arm64 \
-            -v "$WS:/ws" \
-            docker.io/library/debian:trixie bash -euo pipefail -c '
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends \
-                autoconf automake libtool pkg-config build-essential ca-certificates \
-                libwayland-dev wayland-protocols libx11-dev libxcb1-dev libglvnd-dev >/dev/null
-              cd /ws/libhybris/hybris
-              ./autogen.sh
-              ./configure --prefix=/usr --libdir=/usr/lib/aarch64-linux-gnu \
-                --enable-wayland \
-                --with-android-headers=/ws/android-headers-16 \
-                --enable-property-cache --enable-experimental --enable-glvnd \
-                --enable-arch=arm64 --enable-mali-quirks --disable-tests
-              make -j"$(nproc)"
-              rm -rf /ws/out-libhybris && mkdir -p /ws/out-libhybris
-              make DESTDIR=/ws/out-libhybris install
-              find /ws/out-libhybris -name "*.la" -delete
-              tar -czf /ws/out-libhybris.tar.gz -C /ws/out-libhybris usr
-            '
+          docker run --rm -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
+            dpkg --add-architecture arm64
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              autoconf automake libtool pkg-config build-essential ca-certificates git python3 \
+              crossbuild-essential-arm64 pkgconf:arm64 libwayland-bin \
+              libwayland-dev:arm64 libwayland-egl-backend-dev:arm64 wayland-protocols \
+              libx11-dev:arm64 libxcb1-dev:arm64 \
+              libglvnd-dev:arm64 libegl-dev:arm64 libgles-dev:arm64 libgl-dev:arm64 >/dev/null
+            cd /ws/libhybris/hybris
+            ./autogen.sh
+            PKG_CONFIG=aarch64-linux-gnu-pkg-config ./configure \
+              --host=aarch64-linux-gnu --build=x86_64-linux-gnu \
+              --prefix=/usr --libdir=/usr/lib/aarch64-linux-gnu \
+              --enable-wayland \
+              --with-android-headers=/ws/android-headers-16 \
+              --enable-property-cache --enable-experimental --enable-glvnd \
+              --enable-arch=arm64 --enable-mali-quirks
+            make -j"$(nproc)" CFLAGS="-O2 -g -Wno-implicit-function-declaration -Wno-int-conversion"
+            rm -rf /ws/out-libhybris && mkdir -p /ws/out-libhybris
+            make DESTDIR=/ws/out-libhybris install
+            find /ws/out-libhybris -name "*.la" -delete
+            tar -czf /ws/out-libhybris.tar.gz -C /ws/out-libhybris usr
+          '
 
       - name: Build Halium 16 AIDL stack & offline deb pkgcache (arm64)
         run: |
           WS="${{ github.workspace }}/ws"
           mkdir -p "$WS/out-debs/pkgcache"
-          docker run --rm --platform linux/arm64 \
-            -v "$WS:/ws" \
-            docker.io/library/debian:trixie bash -euo pipefail -c '
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends \
-                build-essential git ca-certificates pkg-config \
-                libglib2.0-dev libdbus-1-dev libbluetooth-dev libudev-dev \
-                ofono-dev libsqlite3-dev libgudev-1.0-dev >/dev/null
-              mkdir -p /src /ws/out-aidl-rootfs
-              cd /src
-              git clone --depth=1 https://github.com/sailfishos/libglibutil.git
-              git clone --depth=1 https://github.com/mer-hybris/libgbinder.git
-              git clone --depth=1 https://github.com/mer-hybris/libgbinder-radio.git
-              git clone --depth=1 https://github.com/mer-hybris/bluebinder.git
-              cp -a /ws/ofono-binder-plugin /src/ofono-binder-plugin
+          git clone --depth=1 https://github.com/droidian/ofono.git "$WS/droidian-ofono"
+          docker run --rm -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
+            dpkg --add-architecture arm64
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              build-essential git ca-certificates pkg-config \
+              crossbuild-essential-arm64 pkgconf:arm64 \
+              libglib2.0-dev:arm64 libdbus-1-dev:arm64 libbluetooth-dev:arm64 libudev-dev:arm64 \
+              libsqlite3-dev:arm64 libgudev-1.0-dev:arm64 >/dev/null
 
-              for p in libglibutil libgbinder libgbinder-radio; do
-                make -C "/src/$p" -j"$(nproc)" LIBDIR=usr/lib/aarch64-linux-gnu
-                make -C "/src/$p" install-dev DESTDIR=/ws/out-aidl-rootfs LIBDIR=usr/lib/aarch64-linux-gnu
-                make -C "/src/$p" install-dev DESTDIR=/ LIBDIR=usr/lib/aarch64-linux-gnu
-              done
-              ldconfig
+            OFONO_DIR=/ws/droidian-ofono/ofono
+            mkdir -p /usr/include/ofono /usr/lib/aarch64-linux-gnu/pkgconfig /src /ws/out-aidl-rootfs
+            cp -a "$OFONO_DIR/include/." "$OFONO_DIR/gdbus/gdbus.h" /usr/include/ofono/
+            sed -e "s|@VERSION@|1.29|g" -e "s|@OFONO_VERSION_MAJOR@|1|g" -e "s|@OFONO_VERSION_MINOR@|29|g" \
+                "$OFONO_DIR/include/version.h.in" > /usr/include/ofono/version.h
+            sed -e "s|@prefix@|/usr|g" -e "s|@exec_prefix@|/usr|g" -e "s|@libdir@|/usr/lib/aarch64-linux-gnu|g" \
+                -e "s|@includedir@|/usr/include|g" -e "s|@VERSION@|1.29|g" -e "s|@PACKAGE@|ofono|g" \
+                "$OFONO_DIR/ofono.pc.in" > /usr/lib/aarch64-linux-gnu/pkgconfig/ofono.pc
 
-              make -C /src/bluebinder -j"$(nproc)"
-              make -C /src/bluebinder install DESTDIR=/ws/out-aidl-rootfs
+            cd /src
+            git clone --depth=1 https://github.com/sailfishos/libglibutil.git
+            git clone --depth=1 https://github.com/mer-hybris/libgbinder.git
+            git clone --depth=1 https://github.com/mer-hybris/libgbinder-radio.git
+            git clone --depth=1 https://github.com/mer-hybris/bluebinder.git
+            cp -a /ws/ofono-binder-plugin /src/ofono-binder-plugin
 
-              make -C /src/ofono-binder-plugin -j"$(nproc)" SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
-              make -C /src/ofono-binder-plugin install DESTDIR=/ws/out-aidl-rootfs SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
+            export CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar STRIP=aarch64-linux-gnu-strip \
+                   PKG_CONFIG=aarch64-linux-gnu-pkg-config \
+                   PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
 
-              # Cache offline openssh-server + apparmor debs for first-boot installation
-              apt-get clean
-              apt-get install -d -y --no-install-recommends openssh-server apparmor >/dev/null
-              cp -f /var/cache/apt/archives/*.deb /ws/out-debs/pkgcache/
+            for p in libglibutil libgbinder libgbinder-radio; do
+              make -C "/src/$p" -j"$(nproc)" KEEP_SYMBOLS=1 LIBDIR=usr/lib/aarch64-linux-gnu
+              make -C "/src/$p" install KEEP_SYMBOLS=1 DESTDIR=/ws/out-aidl-rootfs LIBDIR=usr/lib/aarch64-linux-gnu
+              make -C "/src/$p" install-dev KEEP_SYMBOLS=1 DESTDIR=/ LIBDIR=usr/lib/aarch64-linux-gnu
+            done
 
-              tar -czf /ws/out/aidl-halium16-arm64.tar.gz -C /ws/out-aidl-rootfs usr
-            '
+            make -C /src/bluebinder -j"$(nproc)"
+            make -C /src/bluebinder install DESTDIR=/ws/out-aidl-rootfs
+
+            make -C /src/ofono-binder-plugin -j"$(nproc)" KEEP_SYMBOLS=1 SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
+            make -C /src/ofono-binder-plugin install KEEP_SYMBOLS=1 DESTDIR=/ws/out-aidl-rootfs SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
+            make -C /src/ofono-binder-plugin/lib install KEEP_SYMBOLS=1 DESTDIR=/ws/out-aidl-rootfs LIBDIR=usr/lib/aarch64-linux-gnu
+
+            aarch64-linux-gnu-strip --strip-unneeded \
+              /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/*.so.* \
+              /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/ofono/plugins/binderplugin.so
+            aarch64-linux-gnu-strip /ws/out-aidl-rootfs/usr/sbin/bluebinder
+            test -s /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/ofono/plugins/binderplugin.so
+            test -s /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/libofonobinderpluginext.so.1
+            test -s /ws/out-aidl-rootfs/usr/sbin/bluebinder
+
+            tar -czf /ws/out/aidl-halium16-arm64.tar.gz -C /ws/out-aidl-rootfs usr
+          '
+          docker run --rm --platform linux/arm64 -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
+            apt-get update -qq
+            apt-get install -d -y --no-install-recommends openssh-server apparmor >/dev/null
+            cp -f /var/cache/apt/archives/*.deb /ws/out-debs/pkgcache/
+          '
 
       - name: Download Droidian rootfs + Halium 16 container & build sideload zip
         run: |
