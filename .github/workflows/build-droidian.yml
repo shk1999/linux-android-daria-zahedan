@@ -34,7 +34,7 @@ jobs:
     steps:
       - name: Free runner disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h
 
       - name: Set up QEMU arm64 emulation
@@ -47,7 +47,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             autoconf automake bc bison build-essential cpio curl debhelper \
-            device-tree-compiler dpkg-dev e2fsprogs flex g++-aarch64-linux-gnu \
+            device-tree-compiler dpkg-dev e2fsprogs fakeroot flex g++-aarch64-linux-gnu \
             gcc-aarch64-linux-gnu git jq kmod libarchive-tools libelf-dev \
             libssl-dev libtool lz4 pkg-config python-is-python3 python3 \
             qemu-user-static rsync unzip wget xz-utils zip zstd
@@ -66,9 +66,9 @@ jobs:
       - name: Build Halium 16 GKI 6.6 kernel, MTK modules & boot images
         run: |
           cd "${{ github.workspace }}/ws/build-halium16"
-          ./build/build.sh -b workdir -o out
+          ./build/build.sh -k -b workdir -o out
           mkdir -p "${{ github.workspace }}/ws/out"
-          cp -f out/boot.img out/init_boot.img out/vendor_boot.img "${{ github.workspace }}/ws/out/"
+          cp -f workdir/tmp/partitions/boot.img workdir/tmp/partitions/init_boot.img workdir/tmp/partitions/vendor_boot.img "${{ github.workspace }}/ws/out/"
 
       - name: Build adaptation-daria-zahedan deb packages
         run: |
