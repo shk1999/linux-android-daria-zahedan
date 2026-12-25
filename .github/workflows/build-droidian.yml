@@ -1,0 +1,212 @@
+name: Build Droidian Halium 16 (zahedan / algiz)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release with flashable zip & boot images"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag (defaults to zahedan-algiz-YYYYMMDD)"
+        type: string
+        default: ""
+      droidian_rootfs_url:
+        description: "Droidian official rootfs zip URL"
+        type: string
+        default: "https://github.com/droidian-images/droidian/releases/download/droidian/101.20261023/droidian-OFFICIAL-phosh-phone-rootfs-api33-arm64-101.20261023_20261022.zip"
+      halium16_tarball_url:
+        description: "Halium 16 generic arm64 tarball URL"
+        type: string
+        default: "https://ci.ubports.com/job/UBportsCommunityPortsJenkinsCI/job/ubports%252Fporting%252Fcommunity-ports%252Fjenkins-ci%252Fgeneric_arm64/job/halium-16.0/lastSuccessfulBuild/artifact/halium_halium_arm64.tar.xz"
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Kernel, Modules, Hybris, AIDL & Flashable Zip
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Set up QEMU arm64 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake bc bison build-essential cpio curl debhelper \
+            device-tree-compiler dpkg-dev e2fsprogs flex g++-aarch64-linux-gnu \
+            gcc-aarch64-linux-gnu git jq kmod libarchive-tools libelf-dev \
+            libssl-dev libtool lz4 pkg-config python-is-python3 python3 \
+            qemu-user-static rsync unzip wget xz-utils zip zstd
+
+      - name: Checkout repositories
+        run: |
+          mkdir -p "${{ github.workspace }}/ws"
+          cd "${{ github.workspace }}/ws"
+          git clone --depth=1 https://github.com/shk1999/linux-android-daria-zahedan.git build-halium16
+          git clone --depth=1 https://github.com/shk1999/adaptation-daria-zahedan.git adaptation-daria-zahedan
+          git clone --depth=1 https://github.com/shk1999/libhybris.git libhybris
+          git clone --depth=1 https://github.com/shk1999/ofono-binder-plugin.git ofono-binder-plugin
+          git clone --depth=1 https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git halium-build-tools
+          ln -sfn "${{ github.workspace }}/ws/halium-build-tools" build-halium16/build
+
+      - name: Build Halium 16 GKI 6.6 kernel, MTK modules & boot images
+        run: |
+          cd "${{ github.workspace }}/ws/build-halium16"
+          ./build/build.sh -b workdir -o out
+          mkdir -p "${{ github.workspace }}/ws/out"
+          cp -f out/boot.img out/init_boot.img out/vendor_boot.img "${{ github.workspace }}/ws/out/"
+          ZAHDAN_ROOT="${{ github.workspace }}/ws" \
+          ZAHDAN_UNPACK_BOOTIMG="${{ github.workspace }}/ws/build-halium16/workdir/downloads/android_system_tools_mkbootimg/unpack_bootimg.py" \
+          ZAHDAN_MKBOOTIMG="${{ github.workspace }}/ws/build-halium16/workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py" \
+          ZAHDAN_AVBTOOL="${{ github.workspace }}/ws/build-halium16/workdir/downloads/avb/avbtool.py" \
+            python3 scripts/patch_init_boot_resize.py "${{ github.workspace }}/ws/out/init_boot.img"
+
+      - name: Build adaptation-daria-zahedan deb packages
+        run: |
+          cd "${{ github.workspace }}/ws/adaptation-daria-zahedan"
+          dpkg-buildpackage -us -uc -aarm64 -b
+          mkdir -p "${{ github.workspace }}/ws/out"
+          mv -f ../adaptation-daria-zahedan*.deb "${{ github.workspace }}/ws/out/"
+
+      - name: Cross-compile patched libhybris (arm64)
+        run: |
+          WS="${{ github.workspace }}/ws"
+          git clone --depth=1 -b halium-16.0 https://github.com/Halium/android-headers.git "$WS/android-headers-16" || \
+            git clone --depth=1 https://github.com/Halium/android-headers.git "$WS/android-headers-16"
+          docker run --rm --platform linux/arm64 \
+            -v "$WS:/ws" \
+            docker.io/library/debian:trixie bash -euo pipefail -c '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends \
+                autoconf automake libtool pkg-config build-essential ca-certificates \
+                libwayland-dev wayland-protocols libx11-dev libxcb1-dev libglvnd-dev >/dev/null
+              cd /ws/libhybris/hybris
+              ./autogen.sh
+              ./configure --prefix=/usr --libdir=/usr/lib/aarch64-linux-gnu \
+                --enable-wayland \
+                --with-android-headers=/ws/android-headers-16 \
+                --enable-property-cache --enable-experimental --enable-glvnd \
+                --enable-arch=arm64 --enable-mali-quirks --disable-tests
+              make -j"$(nproc)"
+              rm -rf /ws/out-libhybris && mkdir -p /ws/out-libhybris
+              make DESTDIR=/ws/out-libhybris install
+              find /ws/out-libhybris -name "*.la" -delete
+              tar -czf /ws/out-libhybris.tar.gz -C /ws/out-libhybris usr
+            '
+
+      - name: Build Halium 16 AIDL stack & offline deb pkgcache (arm64)
+        run: |
+          WS="${{ github.workspace }}/ws"
+          mkdir -p "$WS/out-debs/pkgcache"
+          docker run --rm --platform linux/arm64 \
+            -v "$WS:/ws" \
+            docker.io/library/debian:trixie bash -euo pipefail -c '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends \
+                build-essential git ca-certificates pkg-config \
+                libglib2.0-dev libdbus-1-dev libbluetooth-dev libudev-dev \
+                ofono-dev libsqlite3-dev libgudev-1.0-dev >/dev/null
+              mkdir -p /src /ws/out-aidl-rootfs
+              cd /src
+              git clone --depth=1 https://github.com/sailfishos/libglibutil.git
+              git clone --depth=1 https://github.com/mer-hybris/libgbinder.git
+              git clone --depth=1 https://github.com/mer-hybris/libgbinder-radio.git
+              git clone --depth=1 https://github.com/mer-hybris/bluebinder.git
+              cp -a /ws/ofono-binder-plugin /src/ofono-binder-plugin
+
+              for p in libglibutil libgbinder libgbinder-radio; do
+                make -C "/src/$p" -j"$(nproc)" LIBDIR=usr/lib/aarch64-linux-gnu
+                make -C "/src/$p" install-dev DESTDIR=/ws/out-aidl-rootfs LIBDIR=usr/lib/aarch64-linux-gnu
+                make -C "/src/$p" install-dev DESTDIR=/ LIBDIR=usr/lib/aarch64-linux-gnu
+              done
+              ldconfig
+
+              make -C /src/bluebinder -j"$(nproc)"
+              make -C /src/bluebinder install DESTDIR=/ws/out-aidl-rootfs
+
+              make -C /src/ofono-binder-plugin -j"$(nproc)" SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
+              make -C /src/ofono-binder-plugin install DESTDIR=/ws/out-aidl-rootfs SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
+
+              # Cache offline openssh-server + apparmor debs for first-boot installation
+              apt-get clean
+              apt-get install -d -y --no-install-recommends openssh-server apparmor >/dev/null
+              cp -f /var/cache/apt/archives/*.deb /ws/out-debs/pkgcache/
+
+              tar -czf /ws/out/aidl-halium16-arm64.tar.gz -C /ws/out-aidl-rootfs usr
+            '
+
+      - name: Download Droidian rootfs + Halium 16 container & build sideload zip
+        run: |
+          WS="${{ github.workspace }}/ws"
+          mkdir -p "$WS/images/halium16" "$WS/images/patch_tmp" "$WS/output-droidian"
+          ROOTFS_URL="${{ inputs.droidian_rootfs_url || 'https://github.com/droidian-images/droidian/releases/download/droidian/101.20261023/droidian-OFFICIAL-phosh-phone-rootfs-api33-arm64-101.20261023_20261022.zip' }}"
+          HALIUM_URL="${{ inputs.halium16_tarball_url || 'https://ci.ubports.com/job/UBportsCommunityPortsJenkinsCI/job/ubports%252Fporting%252Fcommunity-ports%252Fjenkins-ci%252Fgeneric_arm64/job/halium-16.0/lastSuccessfulBuild/artifact/halium_halium_arm64.tar.xz' }}"
+
+          curl -fL --retry 3 -o "$WS/images/official-droidian.zip" "$ROOTFS_URL"
+          curl -fL --retry 3 -o "$WS/images/halium-16.0-arm64.tar.xz" "$HALIUM_URL"
+
+          unzip -p "$WS/images/official-droidian.zip" data/rootfs.img > "$WS/images/droidian-zahedan-halium16-rootfs.img"
+          tar -xJf "$WS/images/halium-16.0-arm64.tar.xz" -C "$WS/images/halium16"
+
+          export ZAHDAN_ROOT="$WS"
+          export ZAHDAN_BASE_ROOTFS="$WS/images/droidian-zahedan-halium16-rootfs.img"
+          export ZAHDAN_OFFICIAL_ZIP="$WS/images/official-droidian.zip"
+          export ZAHDAN_HALIUM16_ANDROID_IMG="$WS/images/halium16/system/var/lib/lxc/android/android-rootfs.img"
+          export ZAHDAN_MODULES_DIR="$WS/build-halium16/workdir/tmp/system/lib/modules"
+          export ZAHDAN_ADAPT_DIR="$WS/adaptation-daria-zahedan"
+          export ZAHDAN_PATCH_TMP="$WS/images/patch_tmp"
+          export ZAHDAN_LIBHYBRIS_TGZ="$WS/out-libhybris.tar.gz"
+          export ZAHDAN_AIDL_TGZ="$WS/out/aidl-halium16-arm64.tar.gz"
+          export ZAHDAN_OUT_BOOT="$WS/out/boot.img"
+          export ZAHDAN_OUT_INIT_BOOT="$WS/out/init_boot.img"
+          export ZAHDAN_MKBOOTIMG="$WS/build-halium16/workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py"
+          export ZAHDAN_VENDOR_RAMDISK="$WS/build-halium16/workdir/downloads/ramdisk-vendor_boot.img"
+          export ZAHDAN_RECOVERY_RAMDISK="$WS/build-halium16/workdir/downloads/ramdisk-recovery.img-merged-fragment"
+          export ZAHDAN_DTB_PATH="$WS/build-halium16/volla-algiz.dtb"
+          export ZAHDAN_OUT_DIR="$WS/output-droidian"
+
+          python3 "$WS/build-halium16/scripts/patch_rootfs.py"
+          python3 "$WS/build-halium16/scripts/build_sideload_zip.py"
+
+          cp -f "$WS/out/boot.img" "$WS/out/init_boot.img" "$WS/out/vendor_boot.img" "$WS/out/"*.deb "$WS/output-droidian/"
+
+      - name: Upload flashable zip & boot images
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidian-halium16-zahedan-algiz
+          path: |
+            ws/output-droidian/*.zip
+            ws/output-droidian/*.img
+            ws/output-droidian/*.deb
+            ws/output-droidian/README-TESTERS-*.txt
+            ws/output-droidian/SHA256SUMS-*
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('zahedan-algiz-{0}', github.run_number) }}
+          name: "Droidian Halium 16 — Daria Bond I (zahedan) & Volla Phone Quintus (algiz)"
+          files: |
+            ws/output-droidian/*.zip
+            ws/output-droidian/boot.img
+            ws/output-droidian/init_boot.img
+            ws/output-droidian/vendor_boot.img
+            ws/output-droidian/*.deb
+            ws/output-droidian/README-TESTERS-*.txt
+            ws/output-droidian/SHA256SUMS-*
