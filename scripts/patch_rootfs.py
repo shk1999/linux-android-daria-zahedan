@@ -104,9 +104,15 @@ for top in ("etc", "usr"):
         for fn in files:
             lp = os.path.join(root, fn)
             rp = "/" + os.path.join(rel_dir, fn)
-            st = os.stat(lp)
-            mode = 0o100755 if (st.st_mode & 0o111) else 0o100644
-            write_file(lp, rp, mode)
+            if os.path.islink(lp):
+                write_symlink(rp, os.readlink(lp))
+            else:
+                st = os.lstat(lp)
+                if rel_dir.startswith("etc/sudoers.d"):
+                    mode = 0o100440
+                else:
+                    mode = 0o100755 if (st.st_mode & 0o111) else 0o100644
+                write_file(lp, rp, mode)
 
 # 5. Add systemd service + enable symlink + bt helper symlink
 svc_src = os.path.join(ADAPT_DIR, "debian/adaptation-daria-zahedan-configs.droidian-device-hacks.service")
