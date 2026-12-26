@@ -326,7 +326,7 @@ jobs:
                 curl -fL --retry 3 -o "$WS/recovery-dl.img" "$deviceinfo_prebuilt_recovery_ramdisk_source"
                 mkdir -p "$WS/rec-unpacked" "$WS/rec-frag"
                 cd "$WS/rec-unpacked"
-                fakeroot -- bash -euo pipefail <<EOF
+                fakeroot -- bash -euo pipefail <<-EOF
                   gzip -dc "$WS/recovery-dl.img" | cpio -i
                   if [ -f prop.default ] && ! grep -q "ro.product.device=" prop.default; then
                     {
@@ -346,7 +346,7 @@ jobs:
                     } >> prop.default
                   fi
                   find . | cpio -o -H newc | gzip -9 > "$WS/rec-frag/ramdisk-recovery.img"
-EOF
+          EOF
                 cd "$WS/rec-frag"
                 find . | cpio -o -H newc | gzip -9 > "$WS/build-halium16/workdir/downloads/ramdisk-recovery.img-merged-fragment"
               fi
