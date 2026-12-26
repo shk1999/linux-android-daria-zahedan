@@ -59,6 +59,7 @@ jobs:
             -C "${{ github.workspace }}/ws/build-halium16" \
             workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py \
             workdir/downloads/android_system_tools_mkbootimg/unpack_bootimg.py \
+            workdir/downloads/android_system_tools_mkbootimg/gki \
             workdir/downloads/ramdisk-vendor_boot.img \
             workdir/downloads/ramdisk-recovery.img-merged-fragment \
             volla-algiz.dtb
