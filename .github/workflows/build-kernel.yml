@@ -1,0 +1,82 @@
+name: Build Kernel, Modules & Boot Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_cache_release:
+        description: "Publish boot images & kernel modules to kernel-latest release"
+        type: boolean
+        default: true
+  push:
+    tags: ["kernel-*"]
+
+concurrency:
+  group: build-kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  kernel:
+    name: Build GKI 6.6 Kernel, Modules & Boot Images
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h
+
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            bc bison build-essential cpio curl device-tree-compiler e2fsprogs \
+            fakeroot flex git jq kmod libarchive-tools libelf-dev libssl-dev \
+            lz4 python-is-python3 python3 rsync unzip wget xz-utils zip zstd
+
+      - name: Checkout repositories
+        uses: actions/checkout@v4
+        with:
+          path: ws/build-halium16
+
+      - name: Clone halium-build-tools (kleaf modules branch)
+        run: |
+          git clone --depth=1 -b personal/notkit/build-kleaf-modules \
+            https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git \
+            ws/halium-build-tools
+          ln -sfn "${{ github.workspace }}/ws/halium-build-tools" ws/build-halium16/build
+
+      - name: Build Halium 16 GKI 6.6 kernel, MTK modules & boot images
+        run: |
+          cd "${{ github.workspace }}/ws/build-halium16"
+          ./build/build.sh -k -b workdir -o out
+          mkdir -p "${{ github.workspace }}/ws/kernel-out"
+          cp -f workdir/tmp/partitions/boot.img workdir/tmp/partitions/init_boot.img workdir/tmp/partitions/vendor_boot.img "${{ github.workspace }}/ws/kernel-out/"
+          tar -czf "${{ github.workspace }}/ws/kernel-out/kernel-modules.tar.gz" -C workdir/tmp/system/lib/modules .
+          tar -czf "${{ github.workspace }}/ws/kernel-out/boot-tools-ramdisks.tar.gz" \
+            -C "${{ github.workspace }}/ws/build-halium16" \
+            workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py \
+            workdir/downloads/android_system_tools_mkbootimg/unpack_bootimg.py \
+            workdir/downloads/ramdisk-vendor_boot.img \
+            workdir/downloads/ramdisk-recovery.img-merged-fragment \
+            volla-algiz.dtb
+          (cd "${{ github.workspace }}/ws/kernel-out" && sha256sum * > SHA256SUMS-kernel)
+          ls -lh "${{ github.workspace }}/ws/kernel-out/"
+
+      - name: Upload kernel & boot image artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zahedan-algiz-kernel
+          path: ws/kernel-out/*
+          retention-days: 30
+
+      - name: Publish kernel-latest cache release
+        if: ${{ inputs.publish_cache_release || startsWith(github.ref, 'refs/tags/kernel-') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'kernel-latest' }}
+          name: "Prebuilt Kernel, Modules & Boot Images — zahedan / algiz (6.6.138)"
+          prerelease: true
+          files: ws/kernel-out/*

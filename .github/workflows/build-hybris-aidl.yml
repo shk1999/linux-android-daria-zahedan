@@ -1,0 +1,169 @@
+name: Build libhybris & Halium 16 AIDL Stack
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_hybris:
+        description: "Rebuild patched libhybris (arm64)"
+        type: boolean
+        default: true
+      build_aidl:
+        description: "Rebuild AIDL stack & offline deb pkgcache (arm64)"
+        type: boolean
+        default: true
+      publish_cache_release:
+        description: "Publish outputs to components-latest release"
+        type: boolean
+        default: true
+
+concurrency:
+  group: build-hybris-aidl
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  hybris:
+    name: Cross-compile libhybris (arm64)
+    if: ${{ inputs.build_hybris != false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Cross-compile patched libhybris
+        run: |
+          mkdir -p ws/comp-out
+          WS="${{ github.workspace }}/ws"
+          git clone --depth=1 https://github.com/shk1999/libhybris.git "$WS/libhybris"
+          git clone --depth=1 -b halium-16.0 https://github.com/Halium/android-headers.git "$WS/android-headers-16" || \
+            git clone --depth=1 https://github.com/Halium/android-headers.git "$WS/android-headers-16"
+          docker run --rm -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
+            dpkg --add-architecture arm64
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              autoconf automake libtool pkg-config build-essential ca-certificates git python3 \
+              crossbuild-essential-arm64 pkgconf:arm64 libwayland-bin \
+              libwayland-dev:arm64 libwayland-egl-backend-dev:arm64 wayland-protocols \
+              libx11-dev:arm64 libxcb1-dev:arm64 \
+              libglvnd-dev:arm64 libegl-dev:arm64 libgles-dev:arm64 libgl-dev:arm64 >/dev/null
+            cd /ws/libhybris/hybris
+            ./autogen.sh
+            PKG_CONFIG=aarch64-linux-gnu-pkg-config ./configure \
+              --host=aarch64-linux-gnu --build=x86_64-linux-gnu \
+              --prefix=/usr --libdir=/usr/lib/aarch64-linux-gnu \
+              --enable-wayland \
+              --with-android-headers=/ws/android-headers-16 \
+              --enable-property-cache --enable-experimental --enable-glvnd \
+              --enable-arch=arm64 --enable-mali-quirks
+            make -j"$(nproc)" CFLAGS="-O2 -g -Wno-implicit-function-declaration -Wno-int-conversion"
+            rm -rf /ws/out-libhybris && mkdir -p /ws/out-libhybris
+            make DESTDIR=/ws/out-libhybris install
+            find /ws/out-libhybris -name "*.la" -delete
+            tar -czf /ws/comp-out/out-libhybris.tar.gz -C /ws/out-libhybris usr
+          '
+
+      - name: Upload libhybris tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: comp-libhybris
+          path: ws/comp-out/out-libhybris.tar.gz
+          retention-days: 30
+
+  aidl:
+    name: Cross-compile AIDL Stack & Offline Deb Cache (arm64)
+    if: ${{ inputs.build_aidl != false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Set up QEMU arm64 for apt pkgcache download
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Cross-compile AIDL stack & cache openssh/apparmor debs
+        run: |
+          mkdir -p ws/comp-out ws/out-debs/pkgcache
+          WS="${{ github.workspace }}/ws"
+          git clone --depth=1 https://github.com/shk1999/ofono-binder-plugin.git "$WS/ofono-binder-plugin"
+          git clone --depth=1 https://github.com/droidian/ofono.git "$WS/droidian-ofono"
+          docker run --rm -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
+            dpkg --add-architecture arm64
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              build-essential git ca-certificates pkg-config \
+              crossbuild-essential-arm64 pkgconf:arm64 \
+              libglib2.0-dev:arm64 libdbus-1-dev:arm64 libbluetooth-dev:arm64 libudev-dev:arm64 \
+              libsqlite3-dev:arm64 libgudev-1.0-dev:arm64 >/dev/null
+
+            OFONO_DIR=/ws/droidian-ofono/ofono
+            mkdir -p /usr/include/ofono /usr/lib/aarch64-linux-gnu/pkgconfig /src /ws/out-aidl-rootfs
+            cp -a "$OFONO_DIR/include/." "$OFONO_DIR/gdbus/gdbus.h" /usr/include/ofono/
+            sed -e "s|@VERSION@|1.29|g" -e "s|@OFONO_VERSION_MAJOR@|1|g" -e "s|@OFONO_VERSION_MINOR@|29|g" \
+                "$OFONO_DIR/include/version.h.in" > /usr/include/ofono/version.h
+            sed -e "s|@prefix@|/usr|g" -e "s|@exec_prefix@|/usr|g" -e "s|@libdir@|/usr/lib/aarch64-linux-gnu|g" \
+                -e "s|@includedir@|/usr/include|g" -e "s|@VERSION@|1.29|g" -e "s|@PACKAGE@|ofono|g" \
+                "$OFONO_DIR/ofono.pc.in" > /usr/lib/aarch64-linux-gnu/pkgconfig/ofono.pc
+
+            cd /src
+            git clone --depth=1 https://github.com/sailfishos/libglibutil.git
+            git clone --depth=1 https://github.com/mer-hybris/libgbinder.git
+            git clone --depth=1 https://github.com/mer-hybris/libgbinder-radio.git
+            git clone --depth=1 https://github.com/mer-hybris/bluebinder.git
+            cp -a /ws/ofono-binder-plugin /src/ofono-binder-plugin
+
+            export CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar STRIP=aarch64-linux-gnu-strip \
+                   PKG_CONFIG=aarch64-linux-gnu-pkg-config \
+                   PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+
+            for p in libglibutil libgbinder libgbinder-radio; do
+              make -C "/src/$p" -j"$(nproc)" KEEP_SYMBOLS=1 LIBDIR=usr/lib/aarch64-linux-gnu
+              make -C "/src/$p" install KEEP_SYMBOLS=1 DESTDIR=/ws/out-aidl-rootfs LIBDIR=usr/lib/aarch64-linux-gnu
+              make -C "/src/$p" install-dev KEEP_SYMBOLS=1 DESTDIR=/ LIBDIR=usr/lib/aarch64-linux-gnu
+            done
+
+            make -C /src/bluebinder -j"$(nproc)"
+            make -C /src/bluebinder install DESTDIR=/ws/out-aidl-rootfs
+
+            make -C /src/ofono-binder-plugin -j"$(nproc)" KEEP_SYMBOLS=1 SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
+            make -C /src/ofono-binder-plugin install KEEP_SYMBOLS=1 DESTDIR=/ws/out-aidl-rootfs SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
+            make -C /src/ofono-binder-plugin/lib KEEP_SYMBOLS=1 install DESTDIR=/ws/out-aidl-rootfs LIBDIR=usr/lib/aarch64-linux-gnu
+
+            aarch64-linux-gnu-strip --strip-unneeded \
+              /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/*.so.* \
+              /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/ofono/plugins/binderplugin.so
+            aarch64-linux-gnu-strip /ws/out-aidl-rootfs/usr/sbin/bluebinder
+            tar -czf /ws/comp-out/aidl-halium16-arm64.tar.gz -C /ws/out-aidl-rootfs usr
+          '
+          docker run --rm --platform linux/arm64 -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
+            apt-get update -qq
+            apt-get install -d -y --no-install-recommends openssh-server apparmor >/dev/null
+            cp -f /var/cache/apt/archives/*.deb /ws/out-debs/pkgcache/
+          '
+          tar -czf "$WS/comp-out/pkgcache-arm64.tar.gz" -C "$WS/out-debs/pkgcache" .
+
+      - name: Upload AIDL & pkgcache tarballs
+        uses: actions/upload-artifact@v4
+        with:
+          name: comp-aidl
+          path: |
+            ws/comp-out/aidl-halium16-arm64.tar.gz
+            ws/comp-out/pkgcache-arm64.tar.gz
+          retention-days: 30
+
+  publish:
+    name: Publish components-latest cache release
+    if: ${{ !cancelled() && (needs.hybris.result == 'success' || needs.aidl.result == 'success') && inputs.publish_cache_release != false }}
+    needs: [hybris, aidl]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download component artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: comp-all
+          merge-multiple: true
+
+      - name: Publish components-latest
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: components-latest
+          name: "Prebuilt Userspace Components (libhybris, AIDL, pkgcache) — zahedan / algiz"
+          prerelease: true
+          files: comp-all/*

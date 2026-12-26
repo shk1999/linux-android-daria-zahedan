@@ -1,14 +1,30 @@
-name: Build Droidian Halium 16 (zahedan / algiz)
+name: Build Droidian Flashable Zip & Release
 
 on:
   workflow_dispatch:
     inputs:
+      build_kernel:
+        description: "Rebuild Linux 6.6 kernel & modules (~35m); false reuses kernel-latest release"
+        type: boolean
+        default: false
+      build_hybris:
+        description: "Rebuild libhybris (~2m); false reuses components-latest release"
+        type: boolean
+        default: false
+      build_aidl:
+        description: "Rebuild AIDL stack & offline deb pkgcache (~3m); false reuses components-latest release"
+        type: boolean
+        default: false
+      repack_recovery:
+        description: "Repack vendor_boot recovery ramdisk from deviceinfo URL without rebuilding kernel"
+        type: boolean
+        default: true
       publish_release:
-        description: "Publish GitHub Release with flashable zip & boot images"
+        description: "Publish GitHub Release with flashable zip, boot images & adaptation debs"
         type: boolean
         default: true
       release_tag:
-        description: "Release tag (defaults to zahedan-algiz-YYYYMMDD)"
+        description: "Release tag (defaults to zahedan-algiz-RUN)"
         type: string
         default: ""
       droidian_rootfs_url:
@@ -20,66 +36,132 @@ on:
         type: string
         default: "https://ci.ubports.com/job/UBportsCommunityPortsJenkinsCI/job/ubports%252Fporting%252Fcommunity-ports%252Fjenkins-ci%252Fgeneric_arm64/job/halium-16.0/lastSuccessfulBuild/artifact/halium_halium_arm64.tar.xz"
   push:
-    branches: [main]
     tags: ["v*"]
+
+concurrency:
+  group: build-droidian-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build Kernel, Modules, Hybris, AIDL & Flashable Zip
+  prepare-kernel:
+    name: Kernel & Modules (Build or Fetch Cache)
     runs-on: ubuntu-24.04
-
     steps:
-      - name: Free runner disk space
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          path: ws/build-halium16
+
+      - name: Fetch prebuilt kernel-latest cache (if build_kernel is false)
+        id: fetch_cache
+        if: ${{ inputs.build_kernel != true }}
+        continue-on-error: true
+        run: |
+          mkdir -p "${{ github.workspace }}/ws/kernel-out"
+          cd "${{ github.workspace }}/ws/kernel-out"
+          BASE="https://github.com/${{ github.repository }}/releases/download/kernel-latest"
+          for f in boot.img init_boot.img vendor_boot.img kernel-modules.tar.gz boot-tools-ramdisks.tar.gz; do
+            curl -fL --retry 3 -o "$f" "$BASE/$f"
+          done
+          echo "cached=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build Halium 16 GKI 6.6 kernel, MTK modules & boot images (if requested or cache missing)
+        if: ${{ steps.fetch_cache.outputs.cached != 'true' }}
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h
-
-      - name: Set up QEMU arm64 emulation
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
-      - name: Install host build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            autoconf automake bc bison build-essential cpio curl debhelper \
-            device-tree-compiler dpkg-dev e2fsprogs fakeroot flex g++-aarch64-linux-gnu \
-            gcc-aarch64-linux-gnu git jq kmod libarchive-tools libelf-dev \
-            libssl-dev libtool lz4 pkg-config python-is-python3 python3 \
-            qemu-user-static rsync unzip wget xz-utils zip zstd
-
-      - name: Checkout repositories
-        run: |
-          mkdir -p "${{ github.workspace }}/ws"
-          cd "${{ github.workspace }}/ws"
-          git clone --depth=1 https://github.com/shk1999/linux-android-daria-zahedan.git build-halium16
-          git clone --depth=1 https://github.com/shk1999/adaptation-daria-zahedan.git adaptation-daria-zahedan
-          git clone --depth=1 https://github.com/shk1999/libhybris.git libhybris
-          git clone --depth=1 https://github.com/shk1999/ofono-binder-plugin.git ofono-binder-plugin
-          git clone --depth=1 -b personal/notkit/build-kleaf-modules https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git halium-build-tools
-          ln -sfn "${{ github.workspace }}/ws/halium-build-tools" build-halium16/build
-
-      - name: Build Halium 16 GKI 6.6 kernel, MTK modules & boot images
-        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            bc bison build-essential cpio curl device-tree-compiler e2fsprogs \
+            fakeroot flex git jq kmod libarchive-tools libelf-dev libssl-dev \
+            lz4 python-is-python3 python3 rsync unzip wget xz-utils zip zstd
+          git clone --depth=1 -b personal/notkit/build-kleaf-modules \
+            https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git \
+            "${{ github.workspace }}/ws/halium-build-tools"
+          ln -sfn "${{ github.workspace }}/ws/halium-build-tools" "${{ github.workspace }}/ws/build-halium16/build"
           cd "${{ github.workspace }}/ws/build-halium16"
           ./build/build.sh -k -b workdir -o out
-          mkdir -p "${{ github.workspace }}/ws/out"
-          cp -f workdir/tmp/partitions/boot.img workdir/tmp/partitions/init_boot.img workdir/tmp/partitions/vendor_boot.img "${{ github.workspace }}/ws/out/"
+          mkdir -p "${{ github.workspace }}/ws/kernel-out"
+          cp -f workdir/tmp/partitions/boot.img workdir/tmp/partitions/init_boot.img workdir/tmp/partitions/vendor_boot.img "${{ github.workspace }}/ws/kernel-out/"
+          tar -czf "${{ github.workspace }}/ws/kernel-out/kernel-modules.tar.gz" -C workdir/tmp/system/lib/modules .
+          tar -czf "${{ github.workspace }}/ws/kernel-out/boot-tools-ramdisks.tar.gz" \
+            -C "${{ github.workspace }}/ws/build-halium16" \
+            workdir/downloads/android_system_tools_mkbootimg/mkbootimg.py \
+            workdir/downloads/android_system_tools_mkbootimg/unpack_bootimg.py \
+            workdir/downloads/ramdisk-vendor_boot.img \
+            workdir/downloads/ramdisk-recovery.img-merged-fragment \
+            volla-algiz.dtb
 
-      - name: Build adaptation-daria-zahedan deb packages
+      - name: Update kernel-latest cache release if rebuilt
+        if: ${{ steps.fetch_cache.outputs.cached != 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kernel-latest
+          name: "Prebuilt Kernel, Modules & Boot Images — zahedan / algiz (6.6.138)"
+          prerelease: true
+          files: ws/kernel-out/*
+
+      - name: Upload kernel bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-kernel
+          path: ws/kernel-out/*
+          retention-days: 1
+
+  prepare-adaptation:
+    name: Build adaptation-daria-zahedan (.deb)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install deb packaging deps
         run: |
-          cd "${{ github.workspace }}/ws/adaptation-daria-zahedan"
-          dpkg-buildpackage -us -uc -d -aarm64 -b
-          mkdir -p "${{ github.workspace }}/ws/out"
-          mv -f ../adaptation-daria-zahedan*.deb "${{ github.workspace }}/ws/out/"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends debhelper dpkg-dev binutils-aarch64-linux-gnu
 
-      - name: Cross-compile patched libhybris (arm64)
+      - name: Build adaptation-daria-zahedan packages
+        run: |
+          mkdir -p ws/adapt-out
+          git clone --depth=1 https://github.com/shk1999/adaptation-daria-zahedan.git ws/adaptation-daria-zahedan
+          cd ws/adaptation-daria-zahedan
+          dpkg-buildpackage -us -uc -d -aarm64 -b
+          mv -f ../adaptation-daria-zahedan*.deb ../adapt-out/
+
+      - name: Upload adaptation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-adaptation
+          path: ws/adapt-out/*.deb
+          retention-days: 1
+
+  prepare-userspace:
+    name: libhybris & AIDL Stack (Build or Fetch Cache)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fetch prebuilt components-latest cache (when rebuild flags are false)
+        id: fetch_comp
+        run: |
+          mkdir -p "${{ github.workspace }}/ws/comp-out"
+          BASE="https://github.com/${{ github.repository }}/releases/download/components-latest"
+          GOT_HYBRIS=false
+          GOT_AIDL=false
+          if [ "${{ inputs.build_hybris }}" != "true" ]; then
+            curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/out-libhybris.tar.gz" "$BASE/out-libhybris.tar.gz" && GOT_HYBRIS=true || true
+          fi
+          if [ "${{ inputs.build_aidl }}" != "true" ]; then
+            if curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/aidl-halium16-arm64.tar.gz" "$BASE/aidl-halium16-arm64.tar.gz" && \
+               curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/pkgcache-arm64.tar.gz" "$BASE/pkgcache-arm64.tar.gz"; then
+              GOT_AIDL=true
+            fi
+          fi
+          echo "got_hybris=$GOT_HYBRIS" >> "$GITHUB_OUTPUT"
+          echo "got_aidl=$GOT_AIDL" >> "$GITHUB_OUTPUT"
+
+      - name: Cross-compile patched libhybris (if requested or cache missing)
+        if: ${{ steps.fetch_comp.outputs.got_hybris != 'true' }}
         run: |
           WS="${{ github.workspace }}/ws"
+          git clone --depth=1 https://github.com/shk1999/libhybris.git "$WS/libhybris"
           git clone --depth=1 -b halium-16.0 https://github.com/Halium/android-headers.git "$WS/android-headers-16" || \
             git clone --depth=1 https://github.com/Halium/android-headers.git "$WS/android-headers-16"
           docker run --rm -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
@@ -104,13 +186,21 @@ jobs:
             rm -rf /ws/out-libhybris && mkdir -p /ws/out-libhybris
             make DESTDIR=/ws/out-libhybris install
             find /ws/out-libhybris -name "*.la" -delete
-            tar -czf /ws/out-libhybris.tar.gz -C /ws/out-libhybris usr
+            tar -czf /ws/comp-out/out-libhybris.tar.gz -C /ws/out-libhybris usr
           '
 
-      - name: Build Halium 16 AIDL stack & offline deb pkgcache (arm64)
+      - name: Set up QEMU arm64 for pkgcache download (if needed)
+        if: ${{ steps.fetch_comp.outputs.got_aidl != 'true' }}
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Cross-compile AIDL stack & offline deb pkgcache (if requested or cache missing)
+        if: ${{ steps.fetch_comp.outputs.got_aidl != 'true' }}
         run: |
           WS="${{ github.workspace }}/ws"
           mkdir -p "$WS/out-debs/pkgcache"
+          git clone --depth=1 https://github.com/shk1999/ofono-binder-plugin.git "$WS/ofono-binder-plugin"
           git clone --depth=1 https://github.com/droidian/ofono.git "$WS/droidian-ofono"
           docker run --rm -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
             dpkg --add-architecture arm64
@@ -152,28 +242,116 @@ jobs:
 
             make -C /src/ofono-binder-plugin -j"$(nproc)" KEEP_SYMBOLS=1 SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
             make -C /src/ofono-binder-plugin install KEEP_SYMBOLS=1 DESTDIR=/ws/out-aidl-rootfs SYSTEM=none LIBDIR=usr/lib/aarch64-linux-gnu
-            make -C /src/ofono-binder-plugin/lib install KEEP_SYMBOLS=1 DESTDIR=/ws/out-aidl-rootfs LIBDIR=usr/lib/aarch64-linux-gnu
+            make -C /src/ofono-binder-plugin/lib KEEP_SYMBOLS=1 install DESTDIR=/ws/out-aidl-rootfs LIBDIR=usr/lib/aarch64-linux-gnu
 
             aarch64-linux-gnu-strip --strip-unneeded \
               /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/*.so.* \
               /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/ofono/plugins/binderplugin.so
             aarch64-linux-gnu-strip /ws/out-aidl-rootfs/usr/sbin/bluebinder
-            test -s /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/ofono/plugins/binderplugin.so
-            test -s /ws/out-aidl-rootfs/usr/lib/aarch64-linux-gnu/libofonobinderpluginext.so.1
-            test -s /ws/out-aidl-rootfs/usr/sbin/bluebinder
-
-            tar -czf /ws/out/aidl-halium16-arm64.tar.gz -C /ws/out-aidl-rootfs usr
+            tar -czf /ws/comp-out/aidl-halium16-arm64.tar.gz -C /ws/out-aidl-rootfs usr
           '
           docker run --rm --platform linux/arm64 -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
             apt-get update -qq
             apt-get install -d -y --no-install-recommends openssh-server apparmor >/dev/null
             cp -f /var/cache/apt/archives/*.deb /ws/out-debs/pkgcache/
           '
+          tar -czf "$WS/comp-out/pkgcache-arm64.tar.gz" -C "$WS/out-debs/pkgcache" .
 
-      - name: Download Droidian rootfs + Halium 16 container & build sideload zip
+      - name: Update components-latest cache release if any component was rebuilt
+        if: ${{ steps.fetch_comp.outputs.got_hybris != 'true' || steps.fetch_comp.outputs.got_aidl != 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: components-latest
+          name: "Prebuilt Userspace Components (libhybris, AIDL, pkgcache) — zahedan / algiz"
+          prerelease: true
+          files: ws/comp-out/*
+
+      - name: Upload userspace component artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-userspace
+          path: ws/comp-out/*
+          retention-days: 1
+
+  package:
+    name: Assemble Droidian Sideload Zip & Release
+    needs: [prepare-kernel, prepare-adaptation, prepare-userspace]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h
+
+      - name: Install packaging dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends cpio curl e2fsprogs fakeroot kmod python3 unzip xz-utils zip
+
+      - name: Checkout build repo & adaptation
+        run: |
+          mkdir -p "${{ github.workspace }}/ws"
+          cd "${{ github.workspace }}/ws"
+          git clone --depth=1 -b "${{ github.ref_name }}" https://github.com/shk1999/linux-android-daria-zahedan.git build-halium16 || \
+            git clone --depth=1 https://github.com/shk1999/linux-android-daria-zahedan.git build-halium16
+          git clone --depth=1 https://github.com/shk1999/adaptation-daria-zahedan.git adaptation-daria-zahedan
+
+      - name: Download staged artifacts from jobs
+        uses: actions/download-artifact@v4
+        with:
+          path: ws/staged
+
+      - name: Stage kernel, userspace, recovery ramdisk & build sideload zip
         run: |
           WS="${{ github.workspace }}/ws"
-          mkdir -p "$WS/images/halium16" "$WS/images/patch_tmp" "$WS/output-droidian"
+          mkdir -p "$WS/out" "$WS/out-debs/pkgcache" "$WS/images/halium16" "$WS/images/patch_tmp" "$WS/output-droidian" \
+                   "$WS/build-halium16/workdir/tmp/system/lib/modules"
+
+          cp -f "$WS/staged/stage-kernel/boot.img" "$WS/staged/stage-kernel/init_boot.img" "$WS/staged/stage-kernel/vendor_boot.img" "$WS/out/"
+          cp -f "$WS/staged/stage-adaptation/"*.deb "$WS/out/"
+          cp -f "$WS/staged/stage-userspace/out-libhybris.tar.gz" "$WS/out-libhybris.tar.gz"
+          cp -f "$WS/staged/stage-userspace/aidl-halium16-arm64.tar.gz" "$WS/out/aidl-halium16-arm64.tar.gz"
+          tar -xzf "$WS/staged/stage-userspace/pkgcache-arm64.tar.gz" -C "$WS/out-debs/pkgcache"
+          tar -xzf "$WS/staged/stage-kernel/kernel-modules.tar.gz" -C "$WS/build-halium16/workdir/tmp/system/lib/modules"
+          tar -xzf "$WS/staged/stage-kernel/boot-tools-ramdisks.tar.gz" -C "$WS/build-halium16"
+
+          # Optionally refresh recovery ramdisk inside vendor_boot without rebuilding the kernel
+          if [ "${{ inputs.repack_recovery }}" != "false" ]; then
+            (
+              source "$WS/build-halium16/deviceinfo"
+              if [ -n "${deviceinfo_prebuilt_recovery_ramdisk_source:-}" ]; then
+                echo "Refreshing recovery ramdisk from $deviceinfo_prebuilt_recovery_ramdisk_source..."
+                curl -fL --retry 3 -o "$WS/recovery-dl.img" "$deviceinfo_prebuilt_recovery_ramdisk_source"
+                mkdir -p "$WS/rec-unpacked" "$WS/rec-frag"
+                cd "$WS/rec-unpacked"
+                fakeroot -- bash -euo pipefail <<EOF
+                  gzip -dc "$WS/recovery-dl.img" | cpio -i
+                  if [ -f prop.default ] && ! grep -q "ro.product.device=" prop.default; then
+                    {
+                      echo "#"
+                      echo "ro.product.brand=${deviceinfo_manufacturer}"
+                      echo "ro.product.device=${deviceinfo_codename}"
+                      echo "ro.product.manufacturer=${deviceinfo_manufacturer}"
+                      echo "ro.product.model=${deviceinfo_name}"
+                      echo "ro.product.name=halium_${deviceinfo_codename}"
+                      echo "ro.boot.dynamic_partitions=true"
+                      echo "ro.build.version.release=${deviceinfo_halium_version}"
+                      echo "ro.recovery.usb.vid=18D1"
+                      echo "ro.recovery.usb.adb.pid=D001"
+                      echo "ro.recovery.usb.fastboot.pid=4EE0"
+                      echo "service.adb.root=1"
+                      echo "ro.build.ab_update=true"
+                    } >> prop.default
+                  fi
+                  find . | cpio -o -H newc | gzip -9 > "$WS/rec-frag/ramdisk-recovery.img"
+EOF
+                cd "$WS/rec-frag"
+                find . | cpio -o -H newc | gzip -9 > "$WS/build-halium16/workdir/downloads/ramdisk-recovery.img-merged-fragment"
+              fi
+            )
+          fi
+
           ROOTFS_URL="${{ inputs.droidian_rootfs_url || 'https://github.com/droidian-images/droidian/releases/download/droidian/101.20261023/droidian-OFFICIAL-phosh-phone-rootfs-api33-arm64-101.20261023_20261022.zip' }}"
           HALIUM_URL="${{ inputs.halium16_tarball_url || 'https://ci.ubports.com/job/UBportsCommunityPortsJenkinsCI/job/ubports%252Fporting%252Fcommunity-ports%252Fjenkins-ci%252Fgeneric_arm64/job/halium-16.0/lastSuccessfulBuild/artifact/halium_halium_arm64.tar.xz' }}"
 
@@ -203,7 +381,9 @@ jobs:
           python3 "$WS/build-halium16/scripts/patch_rootfs.py"
           python3 "$WS/build-halium16/scripts/build_sideload_zip.py"
 
-          cp -f "$WS/out/boot.img" "$WS/out/init_boot.img" "$WS/out/vendor_boot.img" "$WS/out/"*.deb "$WS/output-droidian/"
+          # Keep output-droidian boot.img / init_boot.img / vendor_boot.img synced with the repacked sideload vendor_boot
+          unzip -o -j "$WS/output-droidian/"*.zip "boot_imgs/*" -d "$WS/output-droidian/"
+          cp -f "$WS/out/"*.deb "$WS/output-droidian/"
 
       - name: Upload flashable zip & boot images
         uses: actions/upload-artifact@v4
@@ -218,7 +398,7 @@ jobs:
           retention-days: 14
 
       - name: Publish GitHub Release
-        if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || inputs.publish_release }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_release != false }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('zahedan-algiz-{0}', github.run_number) }}
@@ -230,7 +410,5 @@ jobs:
             ws/output-droidian/init_boot.img
             ws/output-droidian/vendor_boot.img
             ws/output-droidian/*.deb
-            ws/output-droidian/README-TESTERS-*.txt
-            ws/output-droidian/SHA256SUMS-*
             ws/output-droidian/README-TESTERS-*.txt
             ws/output-droidian/SHA256SUMS-*
