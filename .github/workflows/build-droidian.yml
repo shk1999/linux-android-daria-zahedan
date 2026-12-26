@@ -385,16 +385,13 @@ EOF
           unzip -o -j "$WS/output-droidian/"*.zip "boot_imgs/*" -d "$WS/output-droidian/"
           cp -f "$WS/out/"*.deb "$WS/output-droidian/"
 
-      - name: Upload flashable zip & boot images
+      - name: Upload flashable zip
         uses: actions/upload-artifact@v4
         with:
           name: droidian-halium16-zahedan-algiz
           path: |
             ws/output-droidian/*.zip
-            ws/output-droidian/*.img
             ws/output-droidian/*.deb
-            ws/output-droidian/README-TESTERS-*.txt
-            ws/output-droidian/SHA256SUMS-*
           retention-days: 14
 
       - name: Publish GitHub Release
@@ -406,9 +403,4 @@ EOF
           make_latest: true
           files: |
             ws/output-droidian/*.zip
-            ws/output-droidian/boot.img
-            ws/output-droidian/init_boot.img
-            ws/output-droidian/vendor_boot.img
             ws/output-droidian/*.deb
-            ws/output-droidian/README-TESTERS-*.txt
-            ws/output-droidian/SHA256SUMS-*
