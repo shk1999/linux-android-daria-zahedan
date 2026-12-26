@@ -155,6 +155,10 @@ if err_lines:
     print("debugfs notices/errors (first 30):")
     for l in err_lines[:30]:
         print(" ", l)
+    fatal = [l for l in err_lines if any(k in l.lower() for k in ("allocate", "no space", "error", "corrupt", "unable"))]
+    if fatal:
+        print("Fatal debugfs errors detected!", file=sys.stderr)
+        sys.exit(1)
 print("debugfs exit code:", proc.returncode)
 if proc.returncode != 0:
     sys.exit(proc.returncode)

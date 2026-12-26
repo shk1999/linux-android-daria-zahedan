@@ -63,9 +63,11 @@ jobs:
           mkdir -p "${{ github.workspace }}/ws/kernel-out"
           cd "${{ github.workspace }}/ws/kernel-out"
           BASE="https://github.com/${{ github.repository }}/releases/download/kernel-latest"
-          for f in boot.img init_boot.img vendor_boot.img kernel-modules.tar.gz boot-tools-ramdisks.tar.gz; do
+          EXP_SHA="$(sha256sum "${{ github.workspace }}/ws/build-halium16/deviceinfo" | awk '{print $1}')"
+          for f in boot.img init_boot.img vendor_boot.img kernel-modules.tar.gz boot-tools-ramdisks.tar.gz deviceinfo.sha256; do
             curl -fL --retry 3 -o "$f" "$BASE/$f"
           done
+          test "$(cat deviceinfo.sha256)" = "$EXP_SHA"
           echo "cached=true" >> "$GITHUB_OUTPUT"
 
       - name: Build Halium 16 GKI 6.6 kernel, MTK modules & boot images (if requested or cache missing)
@@ -94,6 +96,7 @@ jobs:
             workdir/downloads/ramdisk-vendor_boot.img \
             workdir/downloads/ramdisk-recovery.img-merged-fragment \
             volla-algiz.dtb
+          sha256sum "${{ github.workspace }}/ws/build-halium16/deviceinfo" | awk '{print $1}' > "${{ github.workspace }}/ws/kernel-out/deviceinfo.sha256"
 
       - name: Update kernel-latest cache release if rebuilt
         if: ${{ steps.fetch_cache.outputs.cached != 'true' }}
@@ -152,7 +155,11 @@ jobs:
           if [ "${{ inputs.build_aidl }}" != "true" ]; then
             if curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/aidl-halium16-arm64.tar.gz" "$BASE/aidl-halium16-arm64.tar.gz" && \
                curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/pkgcache-arm64.tar.gz" "$BASE/pkgcache-arm64.tar.gz"; then
-              GOT_AIDL=true
+              if ! tar -tzf "${{ github.workspace }}/ws/comp-out/pkgcache-arm64.tar.gz" | grep -qE 'systemd|libc6|libc-bin'; then
+                GOT_AIDL=true
+              else
+                echo "Cached pkgcache contains core system upgrade packages; forcing clean rebuild."
+              fi
             fi
           fi
           echo "got_hybris=$GOT_HYBRIS" >> "$GITHUB_OUTPUT"
@@ -201,6 +208,14 @@ jobs:
         run: |
           WS="${{ github.workspace }}/ws"
           mkdir -p "$WS/out-debs/pkgcache"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends e2fsprogs unzip >/dev/null
+          ROOTFS_URL="${{ inputs.droidian_rootfs_url || 'https://github.com/droidian-images/droidian/releases/download/droidian/101.20261023/droidian-OFFICIAL-phosh-phone-rootfs-api33-arm64-101.20261023_20261022.zip' }}"
+          curl -fL --retry 3 -o "$WS/base-droidian.zip" "$ROOTFS_URL"
+          unzip -p "$WS/base-droidian.zip" data/rootfs.img > "$WS/base-rootfs.img"
+          debugfs -R "cat /var/lib/dpkg/status" "$WS/base-rootfs.img" > "$WS/droidian-dpkg-status" 2>/dev/null
+          rm -f "$WS/base-droidian.zip" "$WS/base-rootfs.img"
+          test -s "$WS/droidian-dpkg-status"
           git clone --depth=1 https://github.com/shk1999/ofono-binder-plugin.git "$WS/ofono-binder-plugin"
           git clone --depth=1 https://github.com/droidian/ofono.git "$WS/droidian-ofono"
           docker run --rm -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
@@ -253,8 +268,15 @@ jobs:
           '
           docker run --rm --platform linux/arm64 -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
             apt-get update -qq
-            apt-get install -d -y --no-install-recommends openssh-server apparmor >/dev/null
+            apt-get -o Dir::State::status=/ws/droidian-dpkg-status install -d -y --no-install-recommends --no-upgrade openssh-server apparmor
             cp -f /var/cache/apt/archives/*.deb /ws/out-debs/pkgcache/
+            for deb in /ws/out-debs/pkgcache/*.deb; do
+              dpkg-deb -I "$deb" >/dev/null
+            done
+            if ls /ws/out-debs/pkgcache/*systemd* /ws/out-debs/pkgcache/*libc6* /ws/out-debs/pkgcache/*libc-bin* 2>/dev/null; then
+              echo "ERROR: Forbidden core system upgrade packages found in pkgcache!" >&2
+              exit 1
+            fi
           '
           tar -czf "$WS/comp-out/pkgcache-arm64.tar.gz" -C "$WS/out-debs/pkgcache" .
 
@@ -360,6 +382,9 @@ jobs:
           curl -fL --retry 3 -o "$WS/images/halium-16.0-arm64.tar.xz" "$HALIUM_URL"
 
           unzip -p "$WS/images/official-droidian.zip" data/rootfs.img > "$WS/images/droidian-zahedan-halium16-rootfs.img"
+          truncate -s 4500M "$WS/images/droidian-zahedan-halium16-rootfs.img"
+          e2fsck -fy "$WS/images/droidian-zahedan-halium16-rootfs.img"
+          resize2fs "$WS/images/droidian-zahedan-halium16-rootfs.img"
           tar -xJf "$WS/images/halium-16.0-arm64.tar.xz" -C "$WS/images/halium16"
 
           export ZAHDAN_ROOT="$WS"

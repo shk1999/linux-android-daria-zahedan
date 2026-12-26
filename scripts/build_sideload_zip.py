@@ -876,6 +876,9 @@ def apply_overlay_to_rootfs(ov_dir: str, rootfs_img: str) -> None:
             print("debugfs notices (first 20):")
             for l in errs[:20]:
                 print(" ", l)
+            fatal = [l for l in errs if any(k in l.lower() for k in ("allocate", "no space", "error", "corrupt", "unable"))]
+            if fatal:
+                raise RuntimeError(f"Fatal debugfs errors: {fatal[:5]}")
         if proc.returncode != 0:
             raise RuntimeError(f"debugfs failed with rc={proc.returncode}")
     finally:

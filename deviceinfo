@@ -36,9 +36,9 @@ deviceinfo_rootfs_image_sector_size="4096"
 deviceinfo_halium_version="15"
 deviceinfo_system_partition_size="4500M"
 deviceinfo_use_unified_recovery="true"
-deviceinfo_unified_recovery_ui_density=""
+deviceinfo_unified_recovery_ui_density="xxhdpi"
 deviceinfo_prebuilt_boot_ramdisk_source="https://github.com/Halium/initramfs-tools-halium/releases/download/dynparts-lvm/initrd.img-touch-arm64-lvm"
-deviceinfo_prebuilt_recovery_ramdisk_source="https://github.com/shk1999/droidian-recovery/releases/latest/download/ramdisk-recovery-droidian.img"
+deviceinfo_prebuilt_recovery_ramdisk_source="https://volla.tech/filedump/ramdisk-recovery-abm.img"
 
 
 deviceinfo_kernel_extra_repos_shallow="kernel_device_modules-6.6 vendor/mediatek/kernel_modules"

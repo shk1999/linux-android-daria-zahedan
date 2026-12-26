@@ -82,6 +82,14 @@ jobs:
         run: |
           mkdir -p ws/comp-out ws/out-debs/pkgcache
           WS="${{ github.workspace }}/ws"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends e2fsprogs unzip >/dev/null
+          ROOTFS_URL="https://github.com/droidian-images/droidian/releases/download/droidian/101.20261023/droidian-OFFICIAL-phosh-phone-rootfs-api33-arm64-101.20261023_20261022.zip"
+          curl -fL --retry 3 -o "$WS/base-droidian.zip" "$ROOTFS_URL"
+          unzip -p "$WS/base-droidian.zip" data/rootfs.img > "$WS/base-rootfs.img"
+          debugfs -R "cat /var/lib/dpkg/status" "$WS/base-rootfs.img" > "$WS/droidian-dpkg-status" 2>/dev/null
+          rm -f "$WS/base-droidian.zip" "$WS/base-rootfs.img"
+          test -s "$WS/droidian-dpkg-status"
           git clone --depth=1 https://github.com/shk1999/ofono-binder-plugin.git "$WS/ofono-binder-plugin"
           git clone --depth=1 https://github.com/droidian/ofono.git "$WS/droidian-ofono"
           docker run --rm -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
@@ -134,8 +142,15 @@ jobs:
           '
           docker run --rm --platform linux/arm64 -v "$WS:/ws" docker.io/library/debian:trixie bash -euo pipefail -c '
             apt-get update -qq
-            apt-get install -d -y --no-install-recommends openssh-server apparmor >/dev/null
+            apt-get -o Dir::State::status=/ws/droidian-dpkg-status install -d -y --no-install-recommends --no-upgrade openssh-server apparmor
             cp -f /var/cache/apt/archives/*.deb /ws/out-debs/pkgcache/
+            for deb in /ws/out-debs/pkgcache/*.deb; do
+              dpkg-deb -I "$deb" >/dev/null
+            done
+            if ls /ws/out-debs/pkgcache/*systemd* /ws/out-debs/pkgcache/*libc6* /ws/out-debs/pkgcache/*libc-bin* 2>/dev/null; then
+              echo "ERROR: Forbidden core system upgrade packages found in pkgcache!" >&2
+              exit 1
+            fi
           '
           tar -czf "$WS/comp-out/pkgcache-arm64.tar.gz" -C "$WS/out-debs/pkgcache" .
 
