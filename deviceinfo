@@ -15,7 +15,8 @@ deviceinfo_kernel_env="KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ DEVICE_M
 # sees same-dir Makefile references, not ones a level up.
 deviceinfo_kernel_external_modules="kernel_device_modules-6.6 vendor/mediatek/kernel_modules/connectivity/conninfra vendor/mediatek/kernel_modules/connectivity/connfem vendor/mediatek/kernel_modules/connectivity/wlan/adaptor/build/connac2x vendor/mediatek/kernel_modules/connectivity/wlan/core/gen4m/build/connac2x/6877 vendor/mediatek/kernel_modules/connectivity/bt/mt66xx/6877 vendor/mediatek/kernel_modules/connectivity/fmradio/Build/connac2x vendor/mediatek/kernel_modules/connectivity/gps/data_link/plat/v030 vendor/mediatek/kernel_modules/gpu vendor/mediatek/kernel_modules/fpsgo_cus vendor/mediatek/kernel_modules/sched_cus"
 deviceinfo_kernel_modules_list="kernel-modules.list"
-deviceinfo_kernel_vendor_cmdline="bootopt=64S3,32N2,64N2 androidboot.serialconsole=0 systempart=/dev/mapper/system"
+deviceinfo_kernel_cmdline="systempart=/dev/mapper/system"
+deviceinfo_kernel_vendor_cmdline="bootopt=64S3,32N2,64N2 androidboot.serialconsole=0"
 deviceinfo_kernel_clang_compile="true"
 deviceinfo_kernel_llvm_compile="true"
 deviceinfo_bootimg_prebuilt_dtb="volla-algiz.dtb"
