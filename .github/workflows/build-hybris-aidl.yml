@@ -62,7 +62,7 @@ jobs:
           '
 
       - name: Upload libhybris tarball
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: comp-libhybris
           path: ws/comp-out/out-libhybris.tar.gz
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Set up QEMU arm64 for apt pkgcache download
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
 
@@ -155,7 +155,7 @@ jobs:
           tar -czf "$WS/comp-out/pkgcache-arm64.tar.gz" -C "$WS/out-debs/pkgcache" .
 
       - name: Upload AIDL & pkgcache tarballs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: comp-aidl
           path: |
@@ -170,13 +170,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download component artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: comp-all
           merge-multiple: true
 
       - name: Publish components-latest
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: components-latest
           name: "Prebuilt Userspace Components (libhybris, AIDL, pkgcache) — zahedan / algiz"

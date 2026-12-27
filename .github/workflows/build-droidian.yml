@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: ws/build-halium16
 
@@ -100,7 +100,7 @@ jobs:
 
       - name: Update kernel-latest cache release if rebuilt
         if: ${{ steps.fetch_cache.outputs.cached != 'true' }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: kernel-latest
           name: "Prebuilt Kernel, Modules & Boot Images — zahedan / algiz (6.6.138)"
@@ -108,7 +108,7 @@ jobs:
           files: ws/kernel-out/*
 
       - name: Upload kernel bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stage-kernel
           path: ws/kernel-out/*
@@ -132,7 +132,7 @@ jobs:
           mv -f ../adaptation-daria-zahedan*.deb ../adapt-out/
 
       - name: Upload adaptation artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stage-adaptation
           path: ws/adapt-out/*.deb
@@ -199,7 +199,7 @@ jobs:
 
       - name: Set up QEMU arm64 for pkgcache download (if needed)
         if: ${{ steps.fetch_comp.outputs.got_aidl != 'true' }}
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
 
@@ -282,7 +282,7 @@ jobs:
 
       - name: Update components-latest cache release if any component was rebuilt
         if: ${{ steps.fetch_comp.outputs.got_hybris != 'true' || steps.fetch_comp.outputs.got_aidl != 'true' }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: components-latest
           name: "Prebuilt Userspace Components (libhybris, AIDL, pkgcache) — zahedan / algiz"
@@ -290,7 +290,7 @@ jobs:
           files: ws/comp-out/*
 
       - name: Upload userspace component artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stage-userspace
           path: ws/comp-out/*
@@ -321,7 +321,7 @@ jobs:
           git clone --depth=1 https://github.com/shk1999/adaptation-daria-zahedan.git adaptation-daria-zahedan
 
       - name: Download staged artifacts from jobs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: ws/staged
 
@@ -412,7 +412,7 @@ jobs:
           cp -f "$WS/out/"*.deb "$WS/output-droidian/"
 
       - name: Upload flashable zip
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: droidian-halium16-zahedan-algiz
           path: |
@@ -422,7 +422,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_release != false }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('zahedan-algiz-{0}', github.run_number) }}
           name: "Droidian Halium 16 — Daria Bond I (zahedan) & Volla Phone Quintus (algiz)"

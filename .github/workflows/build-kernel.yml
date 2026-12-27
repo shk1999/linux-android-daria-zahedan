@@ -37,7 +37,7 @@ jobs:
             lz4 python-is-python3 python3 rsync unzip wget xz-utils zip zstd
 
       - name: Checkout repositories
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: ws/build-halium16
 
@@ -68,7 +68,7 @@ jobs:
           ls -lh "${{ github.workspace }}/ws/kernel-out/"
 
       - name: Upload kernel & boot image artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zahedan-algiz-kernel
           path: ws/kernel-out/*
@@ -76,7 +76,7 @@ jobs:
 
       - name: Publish kernel-latest cache release
         if: ${{ inputs.publish_cache_release || startsWith(github.ref, 'refs/tags/kernel-') }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'kernel-latest' }}
           name: "Prebuilt Kernel, Modules & Boot Images — zahedan / algiz (6.6.138)"
