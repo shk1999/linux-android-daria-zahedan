@@ -63,7 +63,7 @@ jobs:
             workdir/downloads/ramdisk-vendor_boot.img \
             workdir/downloads/ramdisk-recovery.img-merged-fragment \
             volla-algiz.dtb
-          (cd "${{ github.workspace }}/ws/build-halium16" && find deviceinfo ramdisk-overlay -type f | LC_ALL=C sort | xargs sha256sum | sha256sum) | awk '{print $1}' > "${{ github.workspace }}/ws/kernel-out/deviceinfo.sha256"
+          bash "${{ github.workspace }}/ws/build-halium16/scripts/kernel-cache-key.sh" > "${{ github.workspace }}/ws/kernel-out/deviceinfo.sha256"
           (cd "${{ github.workspace }}/ws/kernel-out" && sha256sum * > SHA256SUMS-kernel)
           ls -lh "${{ github.workspace }}/ws/kernel-out/"
 
