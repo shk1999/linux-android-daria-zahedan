@@ -927,6 +927,10 @@ def main() -> None:
         build_overlay(ov_dir, rootfs_dst)
         apply_overlay_to_rootfs(ov_dir, rootfs_dst)
 
+    if os.environ.get("ZAHDAN_ADAPT_DEBS"):
+        from verify_waydroid import verify_waydroid
+        verify_waydroid(rootfs_dst, os.environ["ZAHDAN_ADAPT_DEBS"])
+
     print("Building sideload vendor_boot.img (userdata /data/rootfs.img cmdline + 120Hz panel)...")
     shutil.copy2(OUT_BOOT, os.path.join(staging, "boot_imgs/boot.img"))
     shutil.copy2(OUT_INIT_BOOT, os.path.join(staging, "boot_imgs/init_boot.img"))
