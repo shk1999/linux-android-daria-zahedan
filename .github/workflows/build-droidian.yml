@@ -296,9 +296,50 @@ jobs:
           path: ws/comp-out/*
           retention-days: 1
 
+  prepare-sensorfw:
+    name: Build Halium 16 SensorFW packages
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Fetch pinned sources
+        run: |
+          mkdir -p ws/sensorfw-src ws/sensorfw-out
+          fetch_source() {
+            git init -q "ws/sensorfw-src/$1"
+            git -C "ws/sensorfw-src/$1" fetch --depth=1 "$2" "$3"
+            git -C "ws/sensorfw-src/$1" checkout --detach FETCH_HEAD
+            test "$(git -C "ws/sensorfw-src/$1" rev-parse HEAD)" = "$3"
+          }
+          fetch_source sensorfw https://github.com/shk1999/sensorfw.git 55cff664434f5499a36e31bd97cb41312c1f0b73
+          fetch_source libglibutil https://github.com/sailfishos/libglibutil.git 200226596c201bb9e8a768284137c3ed33e2303f
+          fetch_source libgbinder https://github.com/mer-hybris/libgbinder.git 2e7b22216ee1004f00421ea33c16dc63218f32e3
+          fetch_source android-headers https://github.com/Halium/android-headers.git 217a38e92cc64a96b4d1ac7469f30827d84485d3
+
+      - name: Cross-build SensorFW
+        run: |
+          docker run --rm -v "$PWD/ws/sensorfw-src:/src:ro" -v "$PWD/ws/sensorfw-out:/out" \
+            -v "$PWD/scripts/build_sensorfw.sh:/build_sensorfw.sh:ro" docker.io/library/debian:trixie bash -euc '
+              export DEBIAN_FRONTEND=noninteractive
+              dpkg --add-architecture arm64
+              apt-get update -qq
+              apt-get install -y --no-install-recommends crossbuild-essential-arm64 qt6-base-dev:arm64 \
+                qt6-base-dev-tools:amd64 libglib2.0-dev:arm64 libsystemd-dev:arm64 libudev-dev:arm64 \
+                libdeviceinfo-dev:arm64 pkgconf debhelper fakeroot ca-certificates make
+              bash /build_sensorfw.sh /src /out
+            '
+
+      - name: Upload SensorFW packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: stage-sensorfw
+          path: ws/sensorfw-out/*.deb
+          retention-days: 1
+
   package:
     name: Assemble Droidian Sideload Zip & Release
-    needs: [prepare-kernel, prepare-adaptation, prepare-userspace]
+    needs: [prepare-kernel, prepare-adaptation, prepare-userspace, prepare-sensorfw]
     runs-on: ubuntu-24.04
 
     steps:
@@ -382,6 +423,9 @@ jobs:
           curl -fL --retry 3 -o "$WS/images/halium-16.0-arm64.tar.xz" "$HALIUM_URL"
 
           unzip -p "$WS/images/official-droidian.zip" data/rootfs.img > "$WS/images/droidian-zahedan-halium16-rootfs.img"
+          python3 "$WS/build-halium16/scripts/stage_sensorfw.py" \
+            "$WS/images/droidian-zahedan-halium16-rootfs.img" "$WS/out/aidl-halium16-arm64.tar.gz" \
+            "$WS/staged/stage-sensorfw" "$WS/out-debs/pkgcache" "$WS/adaptation-daria-zahedan"
           truncate -s 4500M "$WS/images/droidian-zahedan-halium16-rootfs.img"
           e2fsck -fy "$WS/images/droidian-zahedan-halium16-rootfs.img"
           resize2fs "$WS/images/droidian-zahedan-halium16-rootfs.img"
