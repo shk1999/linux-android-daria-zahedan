@@ -63,7 +63,7 @@ jobs:
           mkdir -p "${{ github.workspace }}/ws/kernel-out"
           cd "${{ github.workspace }}/ws/kernel-out"
           BASE="https://github.com/${{ github.repository }}/releases/download/kernel-latest"
-          EXP_SHA="$( (cd "${{ github.workspace }}/ws/build-halium16" && find deviceinfo ramdisk-overlay -type f | LC_ALL=C sort | xargs sha256sum | sha256sum) | awk '{print $1}')"
+          EXP_SHA="$( bash "${{ github.workspace }}/ws/build-halium16/scripts/kernel-cache-key.sh")"
           for f in boot.img init_boot.img vendor_boot.img kernel-modules.tar.gz boot-tools-ramdisks.tar.gz deviceinfo.sha256; do
             curl -fL --retry 3 -o "$f" "$BASE/$f"
           done
@@ -96,7 +96,7 @@ jobs:
             workdir/downloads/ramdisk-vendor_boot.img \
             workdir/downloads/ramdisk-recovery.img-merged-fragment \
             volla-algiz.dtb
-          (cd "${{ github.workspace }}/ws/build-halium16" && find deviceinfo ramdisk-overlay -type f | LC_ALL=C sort | xargs sha256sum | sha256sum) | awk '{print $1}' > "${{ github.workspace }}/ws/kernel-out/deviceinfo.sha256"
+          bash "${{ github.workspace }}/ws/build-halium16/scripts/kernel-cache-key.sh" > "${{ github.workspace }}/ws/kernel-out/deviceinfo.sha256"
 
       - name: Update kernel-latest cache release if rebuilt
         if: ${{ steps.fetch_cache.outputs.cached != 'true' }}
