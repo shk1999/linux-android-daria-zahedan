@@ -150,7 +150,15 @@ jobs:
           GOT_HYBRIS=false
           GOT_AIDL=false
           if [ "${{ inputs.build_hybris }}" != "true" ]; then
-            curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/out-libhybris.tar.gz" "$BASE/out-libhybris.tar.gz" && GOT_HYBRIS=true || true
+            EXP_HYBRIS="$(git ls-remote https://github.com/shk1999/libhybris.git refs/heads/master | awk '{print $1}')"
+            if [ -n "$EXP_HYBRIS" ] && \
+               curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/out-libhybris.tar.gz" "$BASE/out-libhybris.tar.gz" && \
+               curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/libhybris.sha" "$BASE/libhybris.sha" && \
+               [ "$(cat "${{ github.workspace }}/ws/comp-out/libhybris.sha")" = "$EXP_HYBRIS" ]; then
+              GOT_HYBRIS=true
+            else
+              rm -f "${{ github.workspace }}/ws/comp-out/out-libhybris.tar.gz" "${{ github.workspace }}/ws/comp-out/libhybris.sha"
+            fi
           fi
           if [ "${{ inputs.build_aidl }}" != "true" ]; then
             if curl -fL --retry 2 -o "${{ github.workspace }}/ws/comp-out/aidl-halium16-arm64.tar.gz" "$BASE/aidl-halium16-arm64.tar.gz" && \
@@ -196,6 +204,7 @@ jobs:
             find /ws/out-libhybris -name "*.la" -delete
             tar -czf /ws/comp-out/out-libhybris.tar.gz -C /ws/out-libhybris usr
           '
+          git -C "$WS/libhybris" rev-parse HEAD > "$WS/comp-out/libhybris.sha"
 
       - name: Set up QEMU arm64 for pkgcache download (if needed)
         if: ${{ steps.fetch_comp.outputs.got_aidl != 'true' }}
